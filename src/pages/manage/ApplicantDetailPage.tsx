@@ -155,6 +155,7 @@ export default function ApplicantDetailPage() {
     [L.date_of_birth, form.date_of_birth ? ddmmyyyy(form.date_of_birth) : ''],
     [L.gender, d.gender ?? form.gender],
     [L.marital_status, d.marital_status ?? form.marital_status],
+    [L.blood_group_id, d.blood_group],
     [L.aadhaar_number, detail.aadhaar_masked],
     [L.mobile_number, form.mobile_number || account.mobile_number],
     [L.alternate_mobile_number, form.alternate_mobile_number],
@@ -176,6 +177,13 @@ export default function ApplicantDetailPage() {
     [L.district_id, d.district],
     [L.taluka, d.taluka],
     [L.pin_code, form.pin_code],
+  ];
+  /* Banking Details (step 1); a form filled in before these fields existed simply shows nothing for them. */
+  const banking: Rows = [
+    [L.bank_name, form.bank_name],
+    [L.bank_branch_name, form.bank_branch_name],
+    [L.bank_account_number, form.bank_account_number],
+    [L.bank_ifsc_code, form.bank_ifsc_code],
   ];
   const course: Rows = [
     [L.region_id, d.course_centre],
@@ -238,6 +246,9 @@ export default function ApplicantDetailPage() {
       </Card>
       <Card title="Address">
         <Details rows={address} />
+      </Card>
+      <Card title="Banking Details">
+        <Details rows={banking} />
       </Card>
       <Card title="Course & Center">
         <Details rows={course} />

@@ -43,6 +43,7 @@ const OPTIONS: Options = {
   religions: [],
   tracks: [],
   genders: [],
+  blood_groups: [],
   marital_statuses: [],
   districts: [],
   centres: [],

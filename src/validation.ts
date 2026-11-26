@@ -107,6 +107,7 @@ export const FIELD_LABELS: Record<FormField, string> = {
   caste_id: 'Caste',
   gender: 'Gender',
   marital_status: 'Marital Status',
+  blood_group_id: 'Blood Group',
   permanent_address: 'Permanent Address',
   landmark: 'Landmark',
   district_id: 'District',
@@ -117,6 +118,10 @@ export const FIELD_LABELS: Record<FormField, string> = {
   disability_status: 'Person with Disability',
   disability_type: 'Type of Disability',
   disability_certificate_number: 'Disability Certificate Number',
+  bank_name: 'Bank Name',
+  bank_branch_name: 'Branch Name',
+  bank_account_number: 'Account Number',
+  bank_ifsc_code: 'IFSC Code',
   region_id: 'Course District',
   centre_id: 'Center Name',
   technology: 'Technology',
@@ -130,6 +135,32 @@ export const FIELD_LABELS: Record<FormField, string> = {
   score: 'Score',
   qualification_class: 'Class / Division',
 };
+
+/*
+ * Banking Details, the same rules as the API's edp.validation.ts. A bank or branch name carries ordinary punctuation
+ * ("HDFC Bank Ltd.", "M.G. Road & Camp (Pune)"); an Indian account number is 9–18 digits (spaces and dashes a
+ * passbook prints are ignored); an IFSC is four letters, a zero, then six letters or digits.
+ */
+const BANK_NAME_RE = /^[\p{L}\p{M}\d][\p{L}\p{M}\d .,'’()/&-]*$/u;
+export const bankNameIssue =
+  (label: string) =>
+  (v: string): string | null => {
+    const t = v.trim();
+    if (!t) return `${label} is required`;
+    if (t.length < 2) return `${label} must be at least 2 characters`;
+    if (t.length > 150) return `${label} must be at most 150 characters`;
+    return BANK_NAME_RE.test(t) ? null : `${label} may contain only letters, digits, spaces and . , ' ( ) / & -`;
+  };
+export const normaliseAccountNumber = (v: string) => v.replace(/[\s-]/g, '');
+export function accountNumberIssue(v: string): string | null {
+  if (!v.trim()) return 'Account number is required';
+  return /^\d{9,18}$/.test(normaliseAccountNumber(v)) ? null : 'Account number must be 9 to 18 digits';
+}
+export const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+export function ifscIssue(v: string): string | null {
+  if (!v.trim()) return 'IFSC code is required';
+  return IFSC_RE.test(v.trim().toUpperCase()) ? null : 'IFSC code must be 11 characters, e.g. SBIN0001234';
+}
 
 /* Fields shown only in some cases, and checked only then (the API ignores and clears them otherwise). */
 export const isDisabled = (form: Form) => form.disability_status === 'Yes';
@@ -194,6 +225,8 @@ const RULES: Record<FormField, Rule> = {
   caste_id: required('Caste'),
   gender: oneOf('Gender', (c) => c.options?.genders),
   marital_status: oneOf('Marital status', (c) => c.options?.marital_statuses),
+  /* Only non-empty here: whether the id is an active Blood Groups master record is the server's answer. */
+  blood_group_id: required('Blood group'),
   permanent_address: text('Permanent address', 500),
   landmark: optionalMax('Landmark', 150),
   district_id: required('District'),
@@ -220,6 +253,10 @@ const RULES: Record<FormField, Rule> = {
       ? null
       : 'Disability certificate number must be 4–50 characters: letters, digits, / and - only';
   },
+  bank_name: bankNameIssue('Bank name'),
+  bank_branch_name: bankNameIssue('Branch name'),
+  bank_account_number: accountNumberIssue,
+  bank_ifsc_code: ifscIssue,
   region_id: required('Course district'),
   centre_id: required('Center name'),
   /* Only non-empty here: whether the chosen centre offers it is checked by the server (body.technology). */

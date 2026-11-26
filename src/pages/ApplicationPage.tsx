@@ -644,6 +644,15 @@ function FormWizard({
             )}
             {field('gender', select('gender', listOf(options.genders), 'Select gender'))}
             {field('marital_status', select('marital_status', listOf(options.marital_statuses), 'Select marital status'))}
+            {/* The Blood Groups master's active records (Admin panel > Masters > Blood Groups); nothing is hard-coded here. */}
+            {field(
+              'blood_group_id',
+              select(
+                'blood_group_id',
+                (options.blood_groups ?? []).map((b) => ({ value: b.id, label: b.name })),
+                'Select blood group',
+              ),
+            )}
             {field(
               'alternate_mobile_number',
               input('alternate_mobile_number', 'tel', { maxLength: 15 }),
@@ -670,6 +679,42 @@ function FormWizard({
                 )}
               </>
             ) : null}
+            <h3 className="wide form-section">Banking Details</h3>
+            {field(
+              'bank_name',
+              input('bank_name', 'text', { maxLength: 150, placeholder: 'e.g. Bank of Maharashtra' }),
+              false,
+              'The bank your account is held with, as printed on the passbook.',
+            )}
+            {field('bank_branch_name', input('bank_branch_name', 'text', { maxLength: 150, placeholder: 'e.g. Kothrud, Pune' }))}
+            {field(
+              'bank_account_number',
+              input('bank_account_number', 'text', {
+                inputMode: 'numeric',
+                maxLength: 18,
+                placeholder: '9 to 18 digits',
+                onChange: (e: ChangeEvent<HTMLInputElement>) =>
+                  setField('bank_account_number')(e.target.value.replace(/\D/g, '').slice(0, 18)),
+              }),
+            )}
+            {field(
+              'bank_ifsc_code',
+              input('bank_ifsc_code', 'text', {
+                maxLength: 11,
+                placeholder: 'e.g. SBIN0001234',
+                autoCapitalize: 'characters',
+                spellCheck: false,
+                onChange: (e: ChangeEvent<HTMLInputElement>) =>
+                  setField('bank_ifsc_code')(
+                    e.target.value
+                      .toUpperCase()
+                      .replace(/[^A-Z0-9]/g, '')
+                      .slice(0, 11),
+                  ),
+              }),
+              false,
+              'The 11-character IFSC of your branch: four letters, a zero, then six letters or digits.',
+            )}
           </div>
         ) : null}
 
@@ -1075,7 +1120,7 @@ function FormPreview({
     ['Mobile Number', form.mobile_number],
     ['Religion', form.religion],
     ['Caste', name(options.castes, form.caste_id)],
-    ...basicExtraRows(form, name(options.districts, form.district_id)),
+    ...basicExtraRows(form, name(options.districts, form.district_id), name(options.blood_groups, form.blood_group_id)),
   ];
   const main: [string, string][] = [
     [FIELD_LABELS.region_id, name(options.regions, form.region_id)],
@@ -1145,12 +1190,16 @@ function FormPreview({
   );
 }
 
-/* Step 1 rows after Caste, shared by the preview and the submitted view (the district's name given; the taluka is typed). */
-function basicExtraRows(form: Form, district: string, display?: Record<string, string | null>): [string, string][] {
+/*
+ * Step 1 rows after Caste, shared by the preview and the submitted view (the district's and blood group's names are
+ * given, their ids being of no use to the applicant; the taluka is typed). Banking Details close the step.
+ */
+function basicExtraRows(form: Form, district: string, bloodGroup: string, display?: Record<string, string | null>): [string, string][] {
   const L = FIELD_LABELS;
   return [
     [L.gender, display?.gender ?? form.gender],
     [L.marital_status, display?.marital_status ?? form.marital_status],
+    [L.blood_group_id, bloodGroup],
     [L.alternate_mobile_number, form.alternate_mobile_number],
     [L.alternate_email, form.alternate_email],
     ['Current Address', form.current_address],
@@ -1166,6 +1215,10 @@ function basicExtraRows(form: Form, district: string, display?: Record<string, s
           [L.disability_certificate_number, form.disability_certificate_number],
         ] as [string, string][])
       : []),
+    [L.bank_name, form.bank_name],
+    [L.bank_branch_name, form.bank_branch_name],
+    [L.bank_account_number, form.bank_account_number],
+    [L.bank_ifsc_code, form.bank_ifsc_code],
   ];
 }
 function centreLabel(options: Options, id: string): string {
@@ -1202,7 +1255,12 @@ function FormDetails({ form, options, display, aadhaar }: { form: Form; options:
     ['Mobile Number', form.mobile_number],
     ['Religion', form.religion],
     ['Caste', display?.caste ?? name(options.castes, form.caste_id) ?? '—'],
-    ...basicExtraRows(form, display?.district ?? name(options.districts, form.district_id) ?? '—', display),
+    ...basicExtraRows(
+      form,
+      display?.district ?? name(options.districts, form.district_id) ?? '—',
+      display?.blood_group ?? name(options.blood_groups, form.blood_group_id) ?? '—',
+      display,
+    ),
     [FIELD_LABELS.region_id, display?.course_centre ?? name(options.regions, form.region_id) ?? '—'],
     [FIELD_LABELS.centre_id, display?.centre ?? centreLabel(options, form.centre_id)],
     ['Technology', display?.technology ?? options.tracks.find((t) => t.code === form.technology)?.name ?? '—'],

@@ -63,6 +63,8 @@ export interface Options {
   tracks: { code: string; name: string }[];
   genders: string[];
   marital_statuses: string[];
+  /* Blood Groups master (Admin panel > Masters > Blood Groups), active records only; never hard-coded here. */
+  blood_groups: Ref[];
   districts: GeoRef[];
   centres: CentreOption[];
   grading_types: { code: string; name: string }[];
@@ -128,6 +130,8 @@ export const BASIC_FIELDS = [
   'caste_id',
   'gender',
   'marital_status',
+  /* A Blood Groups master id; the dropdown comes from the options endpoint. */
+  'blood_group_id',
   'permanent_address',
   'landmark',
   'district_id',
@@ -139,6 +143,11 @@ export const BASIC_FIELDS = [
   'disability_status',
   'disability_type',
   'disability_certificate_number',
+  /* Banking Details, the section after Basic Details on step 1. */
+  'bank_name',
+  'bank_branch_name',
+  'bank_account_number',
+  'bank_ifsc_code',
 ] as const;
 export const MAIN_FIELDS = [
   'region_id',
@@ -252,7 +261,17 @@ export interface ApplicantDetail {
   /* Names for the ids and codes in the form; null when unknown. */
   display: Partial<
     Record<
-      'caste' | 'course_centre' | 'education' | 'centre' | 'district' | 'taluka' | 'religion' | 'technology' | 'gender' | 'marital_status',
+      | 'caste'
+      | 'course_centre'
+      | 'education'
+      | 'centre'
+      | 'district'
+      | 'taluka'
+      | 'religion'
+      | 'technology'
+      | 'gender'
+      | 'marital_status'
+      | 'blood_group',
       string | null
     >
   >;

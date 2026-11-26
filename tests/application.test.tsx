@@ -19,6 +19,10 @@ const OPTIONS: Options = {
   },
   genders: ['Male', 'Female', 'Transgender'],
   marital_statuses: ['Unmarried', 'Married'],
+  blood_groups: [
+    { id: 'bg1', code: 'B_POS', name: 'B+' },
+    { id: 'bg2', code: 'O_NEG', name: 'O-' },
+  ],
   districts: [{ id: 'dist1', code: 'PUN', name: 'Pune' }],
   centres: [
     { id: 'cen1', code: 'PUN-01', name: 'Baramati Centre', district_name: 'Pune' },
@@ -52,6 +56,7 @@ const FORM: Form = {
   caste_id: 'c1',
   gender: 'Female',
   marital_status: 'Unmarried',
+  blood_group_id: 'bg1',
   permanent_address: 'Kothrud, Pune',
   landmark: '',
   district_id: 'dist1',
@@ -62,6 +67,10 @@ const FORM: Form = {
   disability_status: 'No',
   disability_type: '',
   disability_certificate_number: '',
+  bank_name: 'Bank of Maharashtra',
+  bank_branch_name: 'Kothrud, Pune',
+  bank_account_number: '60123456789',
+  bank_ifsc_code: 'MAHB0000123',
   region_id: 'r1',
   centre_id: 'cen1',
   technology: 'T03',
@@ -566,6 +575,78 @@ describe('Step 1: new fields', () => {
     await userEvent.clear(taluka);
     await userEvent.click(screen.getByRole('button', { name: 'Save & Next →' }));
     expect(screen.getByRole('alertdialog', { name: 'Save Step 1 of 3 – Basic Details?' })).toBeInTheDocument();
+  });
+
+  /* Blood Group is the Blood Groups master's options, never a list held in this app. */
+  it('offers the blood groups the server sent, and will not save step 1 without one', async () => {
+    const calls = mockApi(draft({ form: { ...FORM, blood_group_id: '' } }));
+    renderPage();
+    const select = (await screen.findByLabelText(/^Blood Group/)) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Select blood group', 'B+', 'O-']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save & Next →' }));
+    expect(screen.getByText('Blood group is required')).toBeInTheDocument();
+
+    await userEvent.selectOptions(select, 'bg2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save & Next →' }));
+    expect(screen.getByRole('alertdialog', { name: 'Save Step 1 of 3 – Basic Details?' })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        const autosave = calls.filter((c) => c.method === 'PUT' && c.url.endsWith('/steps/1'));
+        expect(autosave.slice(-1)[0]?.body).toMatchObject({ data: { blood_group_id: 'bg2' } });
+      },
+      { timeout: 3000 },
+    );
+  });
+});
+
+describe('Step 1: Banking Details', () => {
+  it('checks the account number and the IFSC, keeping only what each accepts', async () => {
+    mockApi(draft({ form: { ...FORM, bank_name: '', bank_account_number: '', bank_ifsc_code: '' } }));
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Banking Details' })).toBeInTheDocument();
+
+    const account = screen.getByLabelText(/^Account Number/) as HTMLInputElement;
+    await userEvent.type(account, '60-12a34 567');
+    expect(account).toHaveValue('601234567');
+    const ifsc = screen.getByLabelText(/^IFSC Code/) as HTMLInputElement;
+    await userEvent.type(ifsc, 'mahb-0000123');
+    expect(ifsc).toHaveValue('MAHB0000123');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save & Next →' }));
+    expect(screen.getByText('Bank name is required')).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText(/^Bank Name/), 'Bank of Maharashtra');
+    await userEvent.clear(ifsc);
+    await userEvent.type(ifsc, 'MAHB1000123');
+    await userEvent.click(screen.getByRole('button', { name: 'Save & Next →' }));
+    expect(screen.getByText(/^IFSC code must be 11 characters/)).toBeInTheDocument();
+
+    await userEvent.clear(ifsc);
+    await userEvent.type(ifsc, 'MAHB0000123');
+    await userEvent.click(screen.getByRole('button', { name: 'Save & Next →' }));
+    expect(screen.getByRole('alertdialog', { name: 'Save Step 1 of 3 – Basic Details?' })).toBeInTheDocument();
+  });
+
+  it('shows the banking details and the blood group name in the preview', async () => {
+    mockApi(
+      draft({
+        current_step: 3,
+        steps: { basic_completed: true, main_completed: true },
+        draft_files: [
+          { doc_type: 'PHOTO', name: 'Photo', original_name: 'photo.pdf', mime_type: 'application/pdf', size_bytes: 2048, uploaded_at: '' },
+        ],
+      }),
+    );
+    renderPage();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'I accept the declaration' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Preview Application' }));
+    const preview = screen.getByRole('dialog', { name: 'Preview of your application' });
+    expect(within(preview).getByText('Bank of Maharashtra')).toBeInTheDocument();
+    expect(within(preview).getByText('60123456789')).toBeInTheDocument();
+    expect(within(preview).getByText('MAHB0000123')).toBeInTheDocument();
+    /* The blood group's name, not the id it is stored as. */
+    expect(within(preview).getByText('B+')).toBeInTheDocument();
   });
 });
 
