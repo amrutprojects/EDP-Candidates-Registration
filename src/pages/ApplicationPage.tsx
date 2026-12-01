@@ -790,6 +790,7 @@ function FormWizard({
               'Specify the exact qualification, e.g. "B.Sc. Agriculture" when you chose "Other Graduate".',
             )}
             {field('qualification_stream', input('qualification_stream', 'text', { maxLength: 150 }))}
+            {field('college_name', input('college_name', 'text', { maxLength: 200, autoComplete: 'off' }), false, undefined, false)}
             {field('qualification_board', input('qualification_board', 'text', { maxLength: 200 }))}
             {field('qualification_completed_on', input('qualification_completed_on', 'date', { max: today, min: '1950-01-01' }))}
             {field(
@@ -1233,6 +1234,8 @@ function qualificationRows(form: Form, options: Options): [string, string][] {
   return [
     [L.qualification_name, form.qualification_name],
     [L.qualification_stream, form.qualification_stream],
+    /* A form from before College Name existed has none: shown as —, never "null". */
+    [L.college_name, form.college_name ?? ''],
     [L.qualification_board, form.qualification_board],
     [L.qualification_completed_on, form.qualification_completed_on ? ddmmyyyy(form.qualification_completed_on) : ''],
     [L.grading_type, grading],

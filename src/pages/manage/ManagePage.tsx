@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type PageMeta } from '../../api';
 import { fmtDate, Footer, Notice } from '../../components/ui';
-import { FOLLOW_UP_STATUS, type Applicant, type FollowUpStatus, type Stage, type Summary } from '../../types';
+import { FOLLOW_UP_STATUS, type Applicant, type FollowUpStatus, type ListFilterOptions, type Stage, type Summary } from '../../types';
 import { useCanEdit } from '../../session';
+import ApplicantFilters, { anyFilter, NO_FILTERS, type ApplicantFilterValues } from './ApplicantFilters';
 import FollowUpDialog from './FollowUpDialog';
 import { ManageHeader, ManageNav } from './ManageLayout';
 
@@ -31,9 +32,29 @@ export default function ManagePage() {
   const [following, setFollowing] = useState<Applicant | null>(null);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
+  /* The filters as chosen / typed, and the typed ones (name, mobile) as applied once typing stops. */
+  const [filters, setFilters] = useState<ApplicantFilterValues>(NO_FILTERS);
+  const [typed, setTyped] = useState({ name: '', mobile: '' });
+  const [options, setOptions] = useState<ListFilterOptions | null>(null);
+  const [optionsFailed, setOptionsFailed] = useState(false);
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const { district_id, caste_id, technology, centre_id, college } = filters;
+
+  /* The filters' choices (College Name grows as candidates type theirs): loaded with the page and on Refresh. */
+  const loadOptions = useCallback(async () => {
+    try {
+      const res = await api<ListFilterOptions>('/manage/filters', { realm: 'manage' });
+      setOptions(res.data);
+      setOptionsFailed(false);
+    } catch {
+      setOptionsFailed(true);
+    }
+  }, []);
+  useEffect(() => {
+    void loadOptions();
+  }, [loadOptions]);
 
   /* Only the newest request's answer is shown (a quicker filter change can overtake an older request). */
   const latest = useRef(0);
@@ -44,9 +65,23 @@ export default function ManagePage() {
     try {
       const [s, list] = await Promise.all([
         api<Summary>('/manage/summary', { realm: 'manage' }),
+        /* Every filter goes to the server, which applies them before paging: meta.total counts every match. */
         api<Applicant[]>('/manage/applicants', {
           realm: 'manage',
-          query: { page, limit: LIMIT, stage: stage || undefined, follow_up: followUp || undefined, search: query || undefined },
+          query: {
+            page,
+            limit: LIMIT,
+            stage: stage || undefined,
+            follow_up: followUp || undefined,
+            search: query || undefined,
+            name: typed.name || undefined,
+            mobile: typed.mobile || undefined,
+            district_id: district_id || undefined,
+            caste_id: caste_id || undefined,
+            technology: technology || undefined,
+            centre_id: centre_id || undefined,
+            college: college || undefined,
+          },
         }),
       ]);
       if (id !== latest.current) return;
@@ -63,18 +98,47 @@ export default function ManagePage() {
     } finally {
       if (id === latest.current) setLoading(false);
     }
-  }, [page, stage, followUp, query]);
+  }, [page, stage, followUp, query, typed, district_id, caste_id, technology, centre_id, college]);
   useEffect(() => {
     void load();
   }, [load]);
-  /* Search after typing stops. */
+  /* Search, and the Name and Mobile No. filters, after typing stops (back to page 1 when they change). */
   useEffect(() => {
     const t = setTimeout(() => {
-      setQuery(search.trim());
-      setPage(1);
+      const next = search.trim();
+      if (next !== query) {
+        setQuery(next);
+        setPage(1);
+      }
     }, 400);
     return () => clearTimeout(t);
-  }, [search]);
+  }, [search, query]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const next = { name: filters.name.trim(), mobile: filters.mobile };
+      if (next.name !== typed.name || next.mobile !== typed.mobile) {
+        setTyped(next);
+        setPage(1);
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [filters.name, filters.mobile, typed]);
+  const changeFilters = (patch: Partial<ApplicantFilterValues>) => {
+    setFilters((f) => ({ ...f, ...patch }));
+    /* A chosen value applies at once; typed ones once typing stops (above). */
+    if (!('name' in patch) && !('mobile' in patch)) setPage(1);
+  };
+  /* Clear filters: every student the panel shows, as when the page opens. */
+  const narrowed = anyFilter(filters) || !!search.trim() || !!stage || !!followUp;
+  const clearFilters = () => {
+    setFilters(NO_FILTERS);
+    setTyped({ name: '', mobile: '' });
+    setSearch('');
+    setQuery('');
+    setStage('');
+    setFollowUp('');
+    setPage(1);
+  };
 
   /*
    * Closing the dialog returns focus to the row's icon. If a filtered list no longer holds that student, focus goes to the
@@ -99,7 +163,14 @@ export default function ManagePage() {
         <div className="row" style={{ marginBottom: 12 }}>
           <h2 style={{ margin: 0 }}>Student tracking</h2>
           <span className="spacer" />
-          <button className="btn ghost sm" onClick={() => void load()} disabled={loading}>
+          <button
+            className="btn ghost sm"
+            onClick={() => {
+              void load();
+              void loadOptions();
+            }}
+            disabled={loading}
+          >
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
@@ -161,8 +232,18 @@ export default function ManagePage() {
               </option>
             ))}
           </select>
-          <span className="muted">{meta ? `${meta.total} student${meta.total === 1 ? '' : 's'}` : ''}</span>
+          <span className="muted" aria-live="polite">
+            {meta ? `${meta.total} student${meta.total === 1 ? '' : 's'}${narrowed ? ' match' : ''}` : ''}
+          </span>
         </div>
+        <ApplicantFilters
+          value={filters}
+          options={options}
+          failed={optionsFailed}
+          canClear={narrowed}
+          onChange={changeFilters}
+          onClear={clearFilters}
+        />
         <div className="tbl-wrap">
           <table className="tbl">
             <thead>

@@ -691,6 +691,81 @@ table.tbl {
 .toolbar .inp {
   max-width: 320px;
 }
+/* The Applications list's filters: a grid of labelled controls, Clear filters below. */
+.filters {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+.filters-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px 12px;
+}
+.filters-grid > label,
+.combo > label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-2);
+  min-width: 0;
+}
+.filters-grid .inp {
+  padding: 8px 10px;
+  font-weight: 400;
+  font-size: 14px;
+}
+.filters-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+/* A searchable dropdown (components/SearchableSelect): the list opens under its field. */
+.combo {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.combo-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  margin: 4px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  box-shadow: var(--shadow);
+}
+.combo-list li {
+  padding: 7px 12px;
+  font-size: 14px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.combo-list li.on {
+  background: var(--brand-100);
+}
+.combo-list li[aria-selected='true'] {
+  font-weight: 650;
+}
+.combo-list li.combo-none {
+  cursor: default;
+  color: var(--muted);
+  font-size: 13px;
+}
 .pager {
   display: flex;
   gap: 8px;

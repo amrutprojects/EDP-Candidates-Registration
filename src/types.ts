@@ -156,6 +156,8 @@ export const MAIN_FIELDS = [
   'education_id',
   'qualification_name',
   'qualification_stream',
+  /* Optional, typed. A form saved before this field existed has none: the API sends '' (shown as —). */
+  'college_name',
   'qualification_board',
   'qualification_completed_on',
   'grading_type',
@@ -277,6 +279,14 @@ export interface ApplicantDetail {
   >;
   /* The portal's documents, in order. */
   documents: { code: string; name: string; required: boolean; file: StoredFile | null }[];
+}
+/* The choices of the Applications list's filters: GET /manage/filters. colleges: as candidates typed them, A–Z. */
+export interface ListFilterOptions {
+  districts: { id: string; name: string }[];
+  categories: { id: string; name: string }[];
+  technologies: { code: string; name: string }[];
+  centres: { id: string; name: string }[];
+  colleges: string[];
 }
 export interface Summary {
   total: number;

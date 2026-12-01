@@ -194,6 +194,8 @@ export default function ApplicantDetailPage() {
     [L.education_id, d.education],
     [L.qualification_name, form.qualification_name],
     [L.qualification_stream, form.qualification_stream],
+    /* A form from before College Name existed has none: shown as —. */
+    [L.college_name, form.college_name],
     [L.qualification_board, form.qualification_board],
     [L.qualification_completed_on, form.qualification_completed_on ? ddmmyyyy(form.qualification_completed_on) : ''],
     [L.grading_type, GRADING[form.grading_type] ?? form.grading_type],

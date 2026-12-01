@@ -170,3 +170,118 @@ describe('Tracking panel follow-ups: review fixes', () => {
     expect(screen.queryByText('No students match.')).not.toBeInTheDocument();
   });
 });
+
+describe('Applications list: filters', () => {
+  const CHOICES = {
+    districts: [
+      { id: 'd0000000-0000-4000-8000-000000000001', name: 'Amravati' },
+      { id: 'd0000000-0000-4000-8000-000000000002', name: 'Pune' },
+    ],
+    categories: [{ id: 'c0000000-0000-4000-8000-000000000001', name: 'मराठा' }],
+    technologies: [{ code: 'T03', name: 'Web Design & Development' }],
+    centres: [{ id: 'e0000000-0000-4000-8000-000000000001', name: 'Baramati Centre' }],
+    colleges: ['Fergusson College', 'Modern College', 'Prof. Ram Meghe College of Engineering'],
+  };
+  /* The applicants requests' query strings, in order; the list answers `total` matches. */
+  function api(opts: { choices?: typeof CHOICES | null; total?: (q: URLSearchParams) => number } = {}) {
+    const lists: URLSearchParams[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/manage/me')) return json(200, { data: { id: 'm1', name: 'EDP Admin', email: 'a@example.com', role: 'ADMIN' } });
+      if (url.endsWith('/manage/summary'))
+        return json(200, { data: { total: 1, counts: {}, stages: [], follow_ups: { NONE: 1, PENDING: 0, CALLED: 0, SECOND_CALL: 0, FORM_FILLED: 0 } } });
+      if (url.endsWith('/manage/filters'))
+        return opts.choices === null ? json(500, { message: 'Server error' }) : json(200, { data: opts.choices ?? CHOICES });
+      if (url.includes('/manage/applicants?')) {
+        const q = new URL(url, 'http://x').searchParams;
+        lists.push(q);
+        const total = opts.total?.(q) ?? 1;
+        return json(200, { data: total ? [student()] : [], meta: { page: 1, limit: 25, total, totalPages: total ? 1 : 0 } });
+      }
+      return json(404, { message: 'not mocked' });
+    });
+    return lists;
+  }
+  const FILTER_KEYS = ['name', 'mobile', 'district_id', 'caste_id', 'technology', 'centre_id', 'college', 'search', 'stage', 'follow_up'];
+  const filtersOf = (q: URLSearchParams | undefined) =>
+    Object.fromEntries(FILTER_KEYS.filter((k) => q?.has(k)).map((k) => [k, q!.get(k)]));
+  const panel = () => screen.getByRole('group', { name: 'Filters' });
+
+  it('sends every filter to the server, together, from page 1; Clear filters shows the full list again', async () => {
+    const lists = api({ total: (q) => (q.has('college') ? 2 : 40) });
+    renderPage();
+    await screen.findByText('40 students');
+    const filters = panel();
+    await waitFor(() => expect(within(filters).getByLabelText('District')).toHaveTextContent('Pune'));
+
+    await userEvent.selectOptions(within(filters).getByLabelText('District'), 'Pune');
+    await userEvent.selectOptions(within(filters).getByLabelText('Category'), 'मराठा');
+    await userEvent.selectOptions(within(filters).getByLabelText('Technology'), 'T03');
+    await userEvent.selectOptions(within(filters).getByLabelText('Centre'), 'Baramati Centre');
+    await userEvent.type(within(filters).getByLabelText('Name'), 'Kesh');
+    await userEvent.type(within(filters).getByLabelText('Mobile No.'), '7767a8');
+
+    const college = within(filters).getByRole('combobox', { name: 'College Name' });
+    await userEvent.click(college);
+    await userEvent.type(college, '  FERGUSSON   col');
+    const list = screen.getByRole('listbox', { name: 'College Name' });
+    expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual(['All colleges', 'Fergusson College']);
+    await userEvent.click(within(list).getByRole('option', { name: 'Fergusson College' }));
+    expect(college).toHaveValue('Fergusson College');
+
+    await waitFor(() =>
+      expect(filtersOf(lists[lists.length - 1])).toEqual({
+        name: 'Kesh',
+        mobile: '77678',
+        district_id: CHOICES.districts[1]!.id,
+        caste_id: CHOICES.categories[0]!.id,
+        technology: 'T03',
+        centre_id: CHOICES.centres[0]!.id,
+        college: 'Fergusson College',
+      }),
+    );
+    expect(lists[lists.length - 1]!.get('page')).toBe('1');
+    /* The count is the server's total of the matches, not of this page. */
+    expect(await screen.findByText('2 students match')).toBeInTheDocument();
+
+    await userEvent.click(within(filters).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(filtersOf(lists[lists.length - 1])).toEqual({}));
+    expect(await screen.findByText('40 students')).toBeInTheDocument();
+    expect(within(filters).getByLabelText('District')).toHaveValue('');
+    expect(within(filters).getByLabelText('Name')).toHaveValue('');
+    expect(college).toHaveValue('');
+    expect(within(filters).getByRole('button', { name: 'Clear filters' })).toBeDisabled();
+  });
+
+  it('College Name: chosen from the keyboard, "All colleges" clears it, and leaving the field keeps the chosen name', async () => {
+    const lists = api();
+    renderPage();
+    const college = await within(panel()).findByRole('combobox', { name: 'College Name' });
+    await waitFor(() => expect(lists.length).toBeGreaterThan(0));
+
+    await userEvent.click(college);
+    await userEvent.type(college, 'college');
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    expect(college).toHaveValue('Modern College');
+    await waitFor(() => expect(lists[lists.length - 1]!.get('college')).toBe('Modern College'));
+
+    /* Typed but not chosen: the chosen name comes back. */
+    await userEvent.type(college, 'xyz');
+    expect(screen.getByText('No match')).toBeInTheDocument();
+    await userEvent.tab();
+    expect(college).toHaveValue('Modern College');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    await userEvent.click(college);
+    await userEvent.click(screen.getByRole('option', { name: 'All colleges' }));
+    expect(college).toHaveValue('');
+    await waitFor(() => expect(lists[lists.length - 1]!.has('college')).toBe(false));
+  });
+
+  it('says so when the choices cannot be loaded, and the list still works', async () => {
+    api({ choices: null });
+    renderPage();
+    expect(await screen.findByText(/Could not load the filter choices/)).toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: /Keshav Mahale/ })).toBeInTheDocument();
+  });
+});

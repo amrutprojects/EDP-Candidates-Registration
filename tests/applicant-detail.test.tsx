@@ -63,6 +63,7 @@ const FORM: Form = {
   education_id: 'e1',
   qualification_name: 'B.Com',
   qualification_stream: 'Accountancy',
+  college_name: 'Brihan Maharashtra College of Commerce',
   qualification_board: 'Savitribai Phule Pune University',
   qualification_completed_on: '2023-05-31',
   grading_type: 'PERCENTAGE',
@@ -196,9 +197,27 @@ describe('Tracking panel: one student', () => {
     expect(valueOf(course, 'Technology')).toHaveTextContent('Web Design & Development');
 
     const qualification = screen.getByRole('region', { name: 'Qualification' });
+    expect(valueOf(qualification, 'College Name')).toHaveTextContent('Brihan Maharashtra College of Commerce');
     expect(valueOf(qualification, 'Score')).toHaveTextContent('72.50%');
     expect(valueOf(qualification, 'Qualification Completed On')).toHaveTextContent('31/05/2023');
     expect(await within(screen.getByRole('region', { name: 'Follow-ups' })).findByText('No follow-up recorded yet.')).toBeInTheDocument();
+  });
+
+  it('shows — for the College Name of a form filled before the field existed, never "null"', async () => {
+    /* As the API sends a form saved before College Name existed (''), and as an older API would (the key missing, or null). */
+    for (const college of ['', undefined, null]) {
+      const { form, ...rest } = detail();
+      const old = { ...form, college_name: college } as unknown as Form;
+      if (college === undefined) delete (old as Partial<Form>).college_name;
+      mockApi(() => json(200, { data: { ...rest, form: old } }));
+      const { unmount } = renderAt(`/manage/applicants/${ID}`);
+      await screen.findByRole('heading', { name: 'Kavya Jadhav', level: 2 });
+      const qualification = screen.getByRole('region', { name: 'Qualification' });
+      expect(valueOf(qualification, 'College Name')).toHaveTextContent(/^—$/);
+      expect(qualification).not.toHaveTextContent(/null|undefined/);
+      unmount();
+      vi.restoreAllMocks();
+    }
   });
 
   it('shows the disability details only when the answer is Yes, and a CGPA score out of its scale', async () => {

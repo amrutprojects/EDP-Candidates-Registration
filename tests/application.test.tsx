@@ -77,6 +77,7 @@ const FORM: Form = {
   education_id: 'e1',
   qualification_name: 'B.Com',
   qualification_stream: 'Accountancy',
+  college_name: 'Brihan Maharashtra College of Commerce',
   qualification_board: 'Savitribai Phule Pune University',
   qualification_completed_on: '2023-05-31',
   grading_type: 'PERCENTAGE',
@@ -494,6 +495,37 @@ describe('Step 2: center and technology', () => {
     renderPage();
     expect(await screen.findByText(/no longer offered at this center/)).toBeInTheDocument();
     expect(techSelect().value).toBe('');
+  });
+
+  it('College Name: optional, shown again as saved, and autosaved as typed', async () => {
+    const calls = mockApi(step2());
+    renderPage();
+    await screen.findByRole('heading', { name: 'Step 2 of 3 – Main Form' });
+    const college = screen.getByLabelText(/^College Name/) as HTMLInputElement;
+    expect(college.value).toBe('Brihan Maharashtra College of Commerce');
+    expect(screen.getByText('College Name', { selector: 'label, label *' }).closest('label')).not.toHaveTextContent('*');
+
+    await userEvent.clear(college);
+    await userEvent.type(college, 'Fergusson College');
+    await waitFor(
+      () => {
+        const autosave = calls.filter((c) => c.method === 'PUT' && c.url.endsWith('/steps/2'));
+        expect(autosave.slice(-1)[0]?.body).toMatchObject({ complete: false, data: { college_name: 'Fergusson College' } });
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it('College Name of a form saved before the field existed: an empty box, not "null", and the step still saves', async () => {
+    const { college_name: _omit, ...older } = FORM;
+    const calls = mockApi(draft({ current_step: 2, steps: { basic_completed: true, main_completed: false }, form: older as Form }));
+    renderPage();
+    await screen.findByRole('heading', { name: 'Step 2 of 3 – Main Form' });
+    expect((screen.getByLabelText(/^College Name/) as HTMLInputElement).value).toBe('');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save & Next →' }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^Yes/ }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/steps/2') && (c.body as { complete: boolean }).complete)).toBe(true));
   });
 
   it('asks for the CGPA scale only for CGPA and checks the score against it', async () => {
