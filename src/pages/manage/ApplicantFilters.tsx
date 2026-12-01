@@ -1,10 +1,8 @@
 import SearchableSelect from '../../components/SearchableSelect';
 import type { ListFilterOptions } from '../../types';
 
-/* What the Applications list is filtered by; '' = all. Name and mobile match a part, the others exactly. */
+/* What the Applications list is filtered by; '' = all. Name and mobile are found with the search box above. */
 export interface ApplicantFilterValues {
-  name: string;
-  mobile: string;
   district_id: string;
   caste_id: string;
   technology: string;
@@ -12,8 +10,6 @@ export interface ApplicantFilterValues {
   college: string;
 }
 export const NO_FILTERS: ApplicantFilterValues = {
-  name: '',
-  mobile: '',
   district_id: '',
   caste_id: '',
   technology: '',
@@ -75,29 +71,6 @@ export default function ApplicantFilters({
   return (
     <div className="filters" role="group" aria-label="Filters">
       <div className="filters-grid">
-        <label>
-          Name
-          <input
-            className="inp"
-            type="search"
-            maxLength={100}
-            autoComplete="off"
-            value={value.name}
-            onChange={(e) => onChange({ name: e.target.value })}
-          />
-        </label>
-        <label>
-          Mobile No.
-          {/* Digits only; of a pasted +91 number, the last ten. */}
-          <input
-            className="inp"
-            type="search"
-            inputMode="numeric"
-            autoComplete="off"
-            value={value.mobile}
-            onChange={(e) => onChange({ mobile: e.target.value.replace(/\D/g, '').slice(-10) })}
-          />
-        </label>
         <Choice
           label="District"
           all="All districts"

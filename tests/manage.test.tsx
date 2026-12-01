@@ -208,6 +208,7 @@ describe('Applications list: filters', () => {
   const panel = () => screen.getByRole('group', { name: 'Filters' });
 
   it('sends every filter to the server, together, from page 1; Clear filters shows the full list again', async () => {
+    /* The search box still finds students by name or mobile; Clear filters empties it too. */
     const lists = api({ total: (q) => (q.has('college') ? 2 : 40) });
     renderPage();
     await screen.findByText('40 students');
@@ -218,8 +219,10 @@ describe('Applications list: filters', () => {
     await userEvent.selectOptions(within(filters).getByLabelText('Category'), 'मराठा');
     await userEvent.selectOptions(within(filters).getByLabelText('Technology'), 'T03');
     await userEvent.selectOptions(within(filters).getByLabelText('Centre'), 'Baramati Centre');
-    await userEvent.type(within(filters).getByLabelText('Name'), 'Kesh');
-    await userEvent.type(within(filters).getByLabelText('Mobile No.'), '7767a8');
+    /* Name and mobile are found with the search box; the panel has no filters of its own for them. */
+    expect(within(filters).queryByLabelText('Name')).not.toBeInTheDocument();
+    expect(within(filters).queryByLabelText('Mobile No.')).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'Kesh');
 
     const college = within(filters).getByRole('combobox', { name: 'College Name' });
     await userEvent.click(college);
@@ -231,8 +234,7 @@ describe('Applications list: filters', () => {
 
     await waitFor(() =>
       expect(filtersOf(lists[lists.length - 1])).toEqual({
-        name: 'Kesh',
-        mobile: '77678',
+        search: 'Kesh',
         district_id: CHOICES.districts[1]!.id,
         caste_id: CHOICES.categories[0]!.id,
         technology: 'T03',
@@ -248,7 +250,7 @@ describe('Applications list: filters', () => {
     await waitFor(() => expect(filtersOf(lists[lists.length - 1])).toEqual({}));
     expect(await screen.findByText('40 students')).toBeInTheDocument();
     expect(within(filters).getByLabelText('District')).toHaveValue('');
-    expect(within(filters).getByLabelText('Name')).toHaveValue('');
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('');
     expect(college).toHaveValue('');
     expect(within(filters).getByRole('button', { name: 'Clear filters' })).toBeDisabled();
   });

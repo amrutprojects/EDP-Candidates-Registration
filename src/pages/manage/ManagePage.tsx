@@ -32,9 +32,8 @@ export default function ManagePage() {
   const [following, setFollowing] = useState<Applicant | null>(null);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  /* The filters as chosen / typed, and the typed ones (name, mobile) as applied once typing stops. */
+  /* The filters as chosen; each applies at once. */
   const [filters, setFilters] = useState<ApplicantFilterValues>(NO_FILTERS);
-  const [typed, setTyped] = useState({ name: '', mobile: '' });
   const [options, setOptions] = useState<ListFilterOptions | null>(null);
   const [optionsFailed, setOptionsFailed] = useState(false);
   const [page, setPage] = useState(1);
@@ -74,8 +73,6 @@ export default function ManagePage() {
             stage: stage || undefined,
             follow_up: followUp || undefined,
             search: query || undefined,
-            name: typed.name || undefined,
-            mobile: typed.mobile || undefined,
             district_id: district_id || undefined,
             caste_id: caste_id || undefined,
             technology: technology || undefined,
@@ -98,11 +95,11 @@ export default function ManagePage() {
     } finally {
       if (id === latest.current) setLoading(false);
     }
-  }, [page, stage, followUp, query, typed, district_id, caste_id, technology, centre_id, college]);
+  }, [page, stage, followUp, query, district_id, caste_id, technology, centre_id, college]);
   useEffect(() => {
     void load();
   }, [load]);
-  /* Search, and the Name and Mobile No. filters, after typing stops (back to page 1 when they change). */
+  /* Search after typing stops (back to page 1 when it changes). */
   useEffect(() => {
     const t = setTimeout(() => {
       const next = search.trim();
@@ -113,26 +110,14 @@ export default function ManagePage() {
     }, 400);
     return () => clearTimeout(t);
   }, [search, query]);
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const next = { name: filters.name.trim(), mobile: filters.mobile };
-      if (next.name !== typed.name || next.mobile !== typed.mobile) {
-        setTyped(next);
-        setPage(1);
-      }
-    }, 400);
-    return () => clearTimeout(t);
-  }, [filters.name, filters.mobile, typed]);
   const changeFilters = (patch: Partial<ApplicantFilterValues>) => {
     setFilters((f) => ({ ...f, ...patch }));
-    /* A chosen value applies at once; typed ones once typing stops (above). */
-    if (!('name' in patch) && !('mobile' in patch)) setPage(1);
+    setPage(1);
   };
   /* Clear filters: every student the panel shows, as when the page opens. */
   const narrowed = anyFilter(filters) || !!search.trim() || !!stage || !!followUp;
   const clearFilters = () => {
     setFilters(NO_FILTERS);
-    setTyped({ name: '', mobile: '' });
     setSearch('');
     setQuery('');
     setStage('');
