@@ -1,21 +1,25 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api';
 import { fmtDate, Notice } from '../../components/ui';
 import { useCanEdit } from '../../session';
 import type { Centre } from '../../types';
+import { CENTRE_DELETE_NOTE } from './CentresPage';
 import CentreStatusDialog from './CentreStatusDialog';
-import { ManageShell } from './ManageLayout';
+import { MastersShell } from './ManageLayout';
+import { ConfirmDelete } from './masters/shared';
 
-/* One centre, read-only, with Edit and Activate / Deactivate for an admin. */
+/* One centre, read-only, with Edit, Active / Inactive and Delete for an admin. */
 export default function CentreDetailPage() {
   const { id = '' } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const canEdit = useCanEdit();
   const [flash, setFlash] = useState<string>(() => (location.state as { flash?: string } | null)?.flash ?? '');
   const [centre, setCentre] = useState<Centre | null>(null);
   const [error, setError] = useState('');
   const [toggling, setToggling] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -49,7 +53,7 @@ export default function CentreDetailPage() {
     : [];
 
   return (
-    <ManageShell>
+    <MastersShell wide={false}>
       <p className="mt8">
         <Link to="/manage/centres">← Back to Center Master</Link>
       </p>
@@ -67,8 +71,23 @@ export default function CentreDetailPage() {
                 <Link className="btn ghost sm" to={`/manage/centres/${centre.id}/edit`}>
                   Edit
                 </Link>
-                <button type="button" className={centre.isActive ? 'btn danger sm' : 'btn sm'} onClick={() => setToggling(true)}>
-                  {centre.isActive ? 'Deactivate' : 'Activate'}
+                <button
+                  type="button"
+                  className={centre.isActive ? 'btn danger sm' : 'btn sm'}
+                  aria-label={`Make ${centre.name} ${centre.isActive ? 'inactive' : 'active'}`}
+                  onClick={() => setToggling(true)}
+                >
+                  {centre.isActive ? 'Inactive' : 'Active'}
+                </button>
+                <button
+                  type="button"
+                  className="btn danger sm"
+                  onClick={() => {
+                    setFlash('');
+                    setDeleting(true);
+                  }}
+                >
+                  Delete
                 </button>
               </>
             ) : null}
@@ -81,6 +100,7 @@ export default function CentreDetailPage() {
               </div>
             ))}
           </dl>
+          {/* A centre's own technologies are no longer used: they depend on the student's district (Masters → Technologies).
           <h3 className="mt16">Allocated Technologies ({centre.technologies.length})</h3>
           {centre.technologies.length ? (
             <ul>
@@ -94,6 +114,7 @@ export default function CentreDetailPage() {
           ) : (
             <Notice tone="warn">No technologies are allocated to this center; students cannot choose a technology here.</Notice>
           )}
+          */}
         </section>
       ) : null}
       {toggling && centre && canEdit ? (
@@ -103,10 +124,21 @@ export default function CentreDetailPage() {
           onDone={(updated) => {
             setToggling(false);
             setCentre(updated);
-            setFlash(updated.isActive ? 'Center activated.' : 'Center deactivated.');
+            setFlash(updated.isActive ? 'Center set to Active.' : 'Center set to Inactive.');
           }}
         />
       ) : null}
-    </ManageShell>
+      {deleting && centre && canEdit ? (
+        <ConfirmDelete
+          name={centre.name}
+          note={CENTRE_DELETE_NOTE}
+          remove={async () => {
+            await api(`/manage/centres/${encodeURIComponent(centre.id)}`, { method: 'DELETE', realm: 'manage' });
+            navigate('/manage/centres', { replace: true, state: { flash: `Center ${centre.name} deleted.` } });
+          }}
+          onClose={() => setDeleting(false)}
+        />
+      ) : null}
+    </MastersShell>
   );
 }

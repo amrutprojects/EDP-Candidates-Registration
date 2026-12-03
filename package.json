@@ -1,8 +1,8 @@
 {
-  "name": "amrut-kalash-edp",
+  "name": "edp-candidates-registration",
   "private": true,
   "version": "1.0.0",
-  "description": "ENTREPRENEURSHIP DEVELOPMENT PROGRAM portal (edp.sumago.ai): student sign-up, three-step form, and the /manage tracking panel",
+  "description": "Entrepreneurship Development Program portal (edp.sumago.ai): student sign-up, three-step form, and the /manage tracking panel",
   "type": "module",
   "scripts": {
     "dev": "vite",

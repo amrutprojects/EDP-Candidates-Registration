@@ -27,14 +27,122 @@ export interface Ref {
   code: string;
   name: string;
 }
-/* A document on step 3, in the order the server lists them; required = is_mandatory. */
+/* DOCUMENT = a scan or a photo; VIDEO = an MP4. */
+export type DocumentKind = 'DOCUMENT' | 'VIDEO';
+/* A document on step 3 (active ones, in order, from the Documents master); required = is_mandatory. */
 export interface DocumentType extends Ref {
+  name_mr?: string | null;
   is_mandatory: boolean;
+  kind?: DocumentKind;
   /* No longer used: the server now sends null for every type; kept for compatibility, nothing renders from it. */
   barcode?: 'required' | 'optional' | null;
-  /* Accepted formats and size, from the server: PDF / JPG / JPEG / PNG up to 5 MB, the Applicant Video MP4 up to 50 MB. */
+  /* Accepted formats and size when the server sends them; otherwise by kind: PDF / JPG / JPEG / PNG up to 5 MB, a video MP4 up to 50 MB. */
   formats?: string[];
   max_mb?: number;
+}
+/*
+ * What a field asks for. Answers are text: TIME HH:MM, MONTH YYYY-MM, YEAR YYYY, a choice's value (DROPDOWN, RADIO), a JSON
+ * array of them in the list's order (CHECKBOXES; '' = none), Yes / No (YES_NO), Yes or '' (CONSENT). A type this portal does
+ * not know (from a newer API) is asked as TEXT.
+ */
+export type FieldType =
+  | 'TEXT'
+  | 'TEXTAREA'
+  | 'EMAIL'
+  | 'MOBILE'
+  | 'URL'
+  | 'NUMBER'
+  | 'DATE'
+  | 'TIME'
+  | 'MONTH'
+  | 'YEAR'
+  | 'DROPDOWN'
+  | 'RADIO'
+  | 'CHECKBOXES'
+  | 'YES_NO'
+  | 'CONSENT';
+/* The ready-made checks and limits of a field, in the order they are made. */
+export const RULE_TYPES = [
+  'letters',
+  'digits',
+  'letters_digits',
+  'no_spaces',
+  'uppercase',
+  'pin_code',
+  'pan',
+  'ifsc',
+  'email',
+  'indian_mobile',
+  'aadhaar',
+  'min_length',
+  'max_length',
+  'whole_number',
+  'min_digits',
+  'max_digits',
+  'max_decimals',
+  'min_value',
+  'max_value',
+  'not_future',
+  'not_past',
+  'min_date',
+  'max_date',
+  'min_age',
+  'max_age',
+  'min_time',
+  'max_time',
+  'min_choices',
+  'max_choices',
+  'different_from',
+  'grading_scale',
+] as const;
+export type RuleType = (typeof RULE_TYPES)[number];
+export interface ValidationRule {
+  type: RuleType;
+  /*
+   * The limit of min_… and max_…: a number; a day (YYYY-MM-DD) of min_date and max_date, HH:MM of min_time and max_time; of
+   * different_from the key of the other field.
+   */
+  value?: number | string;
+}
+interface CheckMessages {
+  message_en: string;
+  message_mr: string | null;
+}
+/*
+ * A check of the program team's own. REGEX: the whole answer must match. JS: a function, run by the server only; its source is
+ * sent to the Form fields master, never to students.
+ */
+export type CustomCheck = CheckMessages & ({ kind: 'REGEX'; source: string; flags?: string } | { kind: 'JS'; source?: string });
+/* What the answer to a field must be, beyond its type or format: each rule type once, then the custom checks. */
+export interface FieldValidation {
+  rules: ValidationRule[];
+  custom: CustomCheck[];
+}
+/* A field of the form as the Form fields master defines it (GET /edp/options → fields: the active ones). */
+export interface FieldConfig {
+  key: string;
+  step: number;
+  label_en: string;
+  label_mr: string | null;
+  required: boolean;
+  type: FieldType;
+  /* An own field, added in the Form fields master. */
+  custom: boolean;
+  /* Checked and drawn by its type alone: an own field, or a known one given another type (absent from an older API: custom). */
+  by_type?: boolean;
+  order: number;
+  /* The dropdown list its choices come from (FIELD:<key> for a field with choices of its own); null = none. */
+  options_kind: string | null;
+  help_en: string | null;
+  help_mr: string | null;
+  /* null (or absent, from an older API) = none. */
+  validation?: FieldValidation | null;
+}
+/* A choice of a dropdown list (GET /edp/options → lists): the stored value and its names. */
+export interface ListItem {
+  value: string;
+  name_en: string;
+  name_mr: string | null;
 }
 /* A centre that can be chosen in step 2 (active centres only). */
 export interface CentreOption {
@@ -43,8 +151,9 @@ export interface CentreOption {
   code: string;
   district_name: string;
 }
-/* A technology (approved track, T01–T12) offered at a centre: GET /centres/:centreId/technologies. */
+/* A technology (T01, T02, …); which ones a student may choose depends on the student's district. */
 export interface TechnologyOption {
+  id?: string;
   code: string;
   name: string;
 }
@@ -63,13 +172,18 @@ export interface Options {
   tracks: { code: string; name: string }[];
   genders: string[];
   marital_statuses: string[];
-  /* Blood Groups master (Admin panel > Masters > Blood Groups), active records only; never hard-coded here. */
-  blood_groups: Ref[];
   districts: GeoRef[];
   centres: CentreOption[];
   grading_types: { code: string; name: string }[];
   cgpa_scales: number[];
   qualification_classes: string[];
+  /* From the masters (tracking panel): the active fields in order, the dropdown lists, and the technologies per district. */
+  fields?: FieldConfig[];
+  lists?: Record<string, ListItem[]>;
+  educational_statuses?: { code: string; name: string; name_mr?: string | null }[];
+  technologies?: TechnologyOption[];
+  /* Only districts with a selection; any other district offers every technology. */
+  district_technologies?: Record<string, string[]>;
   /* Contact for queries, shown after submitting: set by the EDP admins on /manage/settings; message may hold {email} / {mobile}. */
   support?: { message: string; email: string | null; mobile: string | null };
   /* The congratulations dialog shown once the account is created, and the Help button's details; both from /manage/settings. */
@@ -98,7 +212,7 @@ export interface HelpContent {
   intro: string;
   fields: HelpField[];
 }
-/* How many name / value lines the Help panel holds (amrut-kalash-api EDP_HELP_FIELDS). */
+/* How many name / value lines the Help panel holds (sarthi-api EDP_HELP_FIELDS). */
 export const HELP_FIELDS = 4;
 
 /* When a settings row was last saved, and by whom; null = the API's defaults are in use. */
@@ -130,8 +244,6 @@ export const BASIC_FIELDS = [
   'caste_id',
   'gender',
   'marital_status',
-  /* A Blood Groups master id; the dropdown comes from the options endpoint. */
-  'blood_group_id',
   'permanent_address',
   'landmark',
   'district_id',
@@ -143,17 +255,13 @@ export const BASIC_FIELDS = [
   'disability_status',
   'disability_type',
   'disability_certificate_number',
-  /* Banking Details, the section after Basic Details on step 1. */
-  'bank_name',
-  'bank_branch_name',
-  'bank_account_number',
-  'bank_ifsc_code',
 ] as const;
 export const MAIN_FIELDS = [
   'region_id',
   'centre_id',
   'technology',
   'education_id',
+  'educational_status',
   'qualification_name',
   'qualification_stream',
   'qualification_board',
@@ -164,7 +272,19 @@ export const MAIN_FIELDS = [
   'qualification_class',
 ] as const;
 export type FormField = (typeof BASIC_FIELDS)[number] | (typeof MAIN_FIELDS)[number];
-export type Form = Record<FormField, string>;
+/* The known fields, plus the own fields of the Form fields master under their keys (x_…). */
+export type Form = Record<FormField, string> & { [key: string]: string };
+/* The form as every login shows it: active fields in order, plus switched-off ones with a value; text = as people read it. */
+export interface ViewField {
+  key: string;
+  step: number;
+  label_en: string;
+  label_mr: string | null;
+  type: FieldType;
+  value: string | null;
+  text: string | null;
+  custom: boolean;
+}
 
 export interface StoredFile {
   doc_type: string;
@@ -196,6 +316,8 @@ export interface Application {
     aadhaar_masked: string | null;
     display: Record<string, string | null>;
   } | null;
+  /* A submitted form, as every login shows it. */
+  view_fields?: ViewField[];
 }
 
 export interface Submitted {
@@ -206,7 +328,7 @@ export interface Submitted {
 
 export type Stage = 'OTP_PENDING' | 'VERIFIED' | 'BASIC_DONE' | 'MAIN_DONE' | 'SUBMITTED';
 
-/* Follow-up statuses of the tracking panel (amrut-kalash-api EDP_FOLLOW_UP_STATUS). */
+/* Follow-up statuses of the tracking panel (sarthi-api EDP_FOLLOW_UP_STATUS). */
 export const FOLLOW_UP_STATUS = {
   PENDING: 'Pending follow-up',
   CALLED: 'Follow-up call',
@@ -237,9 +359,204 @@ export interface Applicant {
   submitted_at: string | null;
   registration_id: string | null;
   registration_number: string | null;
+  /* From the form; null = not filled yet. district_id: a batch is made of students of one district. */
+  district_id: string | null;
+  district: string | null;
+  category: string | null;
+  /* The technology chosen in the form. Absent from an older API. */
+  technology?: string | null;
+  centre: string | null;
+  /* Absent from an older API. */
+  centre_id?: string | null;
+  /* Uploaded documents, and how many of them the program team verified. */
+  documents: { uploaded: number; verified: number };
+  /* Every uploaded document is verified. */
+  documents_verified: boolean;
+  /* The form's final verification is given. */
+  final_verified: boolean;
   last_activity_at: string;
   /* The latest follow-up; null = not followed up yet. */
   follow_up: FollowUp | null;
+  /* Submitted, with the panel (not sent back to the candidate), no final verification yet, every document verified. */
+  can_verify: boolean;
+  /* Final verified and in no batch: the final verification can be taken back. */
+  can_unverify: boolean;
+  /* Final verified and in no batch: it can be put into one. */
+  can_batch: boolean;
+  /* Not while the student is in a batch (absent from an older API: yes). */
+  can_delete?: boolean;
+  /* Sent back to the candidate, not resubmitted yet. */
+  returned_at?: string | null;
+  approval: Approval | null;
+}
+
+/*
+ * Where a submitted form is (there is no approval by officers in this program): awaiting verification (with the panel), sent
+ * back to the candidate to correct, final verified (waiting for a batch), or in a batch (where a form ends).
+ */
+export type ReviewState = 'AWAITING' | 'WITH_CANDIDATE' | 'FINAL_VERIFIED' | 'IN_BATCH';
+export const REVIEW_STATE_LABEL: Record<ReviewState, string> = {
+  AWAITING: 'Submitted: awaiting verification',
+  WITH_CANDIDATE: 'Sent back to the candidate',
+  FINAL_VERIFIED: 'Final verified: waiting for a batch',
+  IN_BATCH: 'In a batch',
+};
+/* The summary's counts of submitted forms. */
+export type ApprovalFilter = ReviewState;
+
+/* The list's "Stage of application" filter: how far the form got, then where the submitted form is. */
+export const APPLICATION_STAGES = [
+  'OTP_PENDING',
+  'VERIFIED',
+  'BASIC_DONE',
+  'MAIN_DONE',
+  'AWAITING',
+  /* Sent back to the candidate to correct (src/returns.ts). */
+  'WITH_CANDIDATE',
+  'FINAL_VERIFIED',
+  'IN_BATCH',
+] as const;
+export type ApplicationStage = (typeof APPLICATION_STAGES)[number];
+/* The Documents and Final verification filters. */
+export type VerifiedFilter = 'VERIFIED' | 'NOT_VERIFIED';
+export interface FilterChoice {
+  id: string;
+  name: string;
+}
+/* GET /manage/filters: the choices of the list's dropdown filters. */
+export interface ListFilterOptions {
+  districts: FilterChoice[];
+  categories: FilterChoice[];
+  /* Absent from an older API. */
+  technologies?: FilterChoice[];
+  centres: FilterChoice[];
+  stages: { code: ApplicationStage; label: string }[];
+}
+/* A final verification, or one taken back (with its reason). */
+export interface VerificationEvent {
+  action: 'VERIFY' | 'UNVERIFY';
+  reason: string | null;
+  by: string | null;
+  at: string;
+}
+/* A submitted form's state in the panel. */
+export interface Approval {
+  stage: ReviewState;
+  stage_label: string;
+  final_verified: boolean;
+  final_verified_at: string | null;
+  final_verified_by: string | null;
+  /* The latest final verification or its taking back. */
+  last_event: VerificationEvent | null;
+  /* The batch the student is in. */
+  batch: { id: string; name: string; code?: string | null } | null;
+}
+
+/*
+ * Batches (/manage/batches): exactly the batch size of final verified students of one district, at a Center Master centre.
+ * Its students are fixed once it is made; it is started and ended by an ADMIN.
+ */
+export type DeliveryMode = 'OFFLINE' | 'ONLINE' | 'BLENDED';
+export const DELIVERY_MODE_LABEL: Record<DeliveryMode, string> = {
+  OFFLINE: 'Offline (classroom)',
+  ONLINE: 'Online',
+  BLENDED: 'Blended',
+};
+export interface Batch {
+  id: string;
+  name: string;
+  /*
+   * An older API leaves these out: nothing is given then. code (EDP-B-0001) is made with the batch and never changes; the
+   * technology is information only, the students of a batch may have chosen different ones.
+   */
+  code?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  delivery_mode?: DeliveryMode | null;
+  technology?: TechnologyOption | null;
+  /* How many of its students chose another center than the batch's. */
+  other_centre?: number;
+  centre: { id: string; name: string | null; code: string | null };
+  district: { id: string; name: string } | null;
+  students: number;
+  /* The batch size it was made with. */
+  size: number;
+  created_at: string;
+  created_by: string | null;
+  updated_at: string;
+  updated_by: string | null;
+  /*
+   * Where the batch is: NOT_STARTED (ready = it has students, so it may start), ONGOING or ENDED, when and by whom. Absent
+   * from an older API.
+   */
+  run?: BatchRun;
+}
+export type BatchRunStatus = 'NOT_STARTED' | 'ONGOING' | 'ENDED';
+export interface BatchRun {
+  status: BatchRunStatus;
+  ready: boolean;
+  started_at: string | null;
+  started_by: string | null;
+  ended_at: string | null;
+  ended_by: string | null;
+}
+/* One start or end of a batch: the date and time given, who gave it, when it was recorded. */
+export interface BatchRunEntry {
+  action: 'START' | 'END';
+  at: string;
+  by: string;
+  recorded_at: string;
+}
+export interface BatchMember {
+  id: string;
+  name: string;
+  email: string;
+  mobile_number: string;
+  registration_id: string | null;
+  district: string | null;
+  category: string | null;
+  centre: string | null;
+  /* Absent from an older API: the center and the technology the student chose. */
+  centre_id?: string | null;
+  technology?: string | null;
+  documents_verified: boolean;
+  final_verified: boolean;
+  approval: Approval | null;
+}
+export interface BatchDetail extends Batch {
+  members: BatchMember[];
+  /* Every start and end, oldest first (absent from an older API). */
+  runs?: BatchRunEntry[];
+}
+/* A district with a batch size of its own. */
+export interface DistrictBatchSize {
+  district_id: string;
+  name: string;
+  size: number;
+}
+/* GET / PUT /manage/settings/batch: the exact number of students of a new batch. */
+export interface BatchSettings extends SavedMeta {
+  size: number;
+  /* The districts whose batches have another size (absent from an older API). */
+  districts?: DistrictBatchSize[];
+  /* Whether each student of a batch must have a district: the form requires it (absent from an older API: yes). */
+  district_required?: boolean;
+}
+/* The program team's verification of one uploaded document: who and when. */
+export interface DocumentCheck {
+  verified: boolean;
+  at: string | null;
+  by: string | null;
+}
+/* POST /manage/applicants/:id/documents/:docType/verify. */
+export interface DocumentCheckSaved extends DocumentCheck {
+  documents: { uploaded: number; verified: number };
+}
+/* A change the program team made to a submitted form: the fields, as shown (Aadhaar masked). */
+export interface FormEdit {
+  at: string;
+  by: string | null;
+  changes: { key: string; label: string; from: string | null; to: string | null }[];
 }
 /* One student in the tracking panel: GET /manage/applicants/:id (account id). */
 export interface ApplicantDetail {
@@ -261,22 +578,31 @@ export interface ApplicantDetail {
   /* Names for the ids and codes in the form; null when unknown. */
   display: Partial<
     Record<
-      | 'caste'
-      | 'course_centre'
-      | 'education'
-      | 'centre'
-      | 'district'
-      | 'taluka'
-      | 'religion'
-      | 'technology'
-      | 'gender'
-      | 'marital_status'
-      | 'blood_group',
+      'caste' | 'course_centre' | 'education' | 'centre' | 'district' | 'taluka' | 'religion' | 'technology' | 'gender' | 'marital_status',
       string | null
     >
   >;
-  /* The portal's documents, in order. */
-  documents: { code: string; name: string; required: boolean; file: StoredFile | null }[];
+  /* The form as every login shows it (labels and texts from the masters). */
+  view_fields?: ViewField[];
+  /* The active documents in order, plus any other with a file. */
+  documents: {
+    code: string;
+    name: string;
+    name_mr?: string | null;
+    required: boolean;
+    kind?: DocumentKind;
+    file: StoredFile | null;
+    verified: DocumentCheck | null;
+  }[];
+  /* What the program team changed on the submitted form, newest first. */
+  edits: FormEdit[];
+  /* The program team may change the form (submitted, not finally approved), except these fields. */
+  can_edit: boolean;
+  locked_fields: string[];
+  /* As in the list; null before submission. */
+  approval: Approval | null;
+  /* Every final verification and every one taken back, newest first. */
+  history: VerificationEvent[];
 }
 export interface Summary {
   total: number;
@@ -284,9 +610,99 @@ export interface Summary {
   stages: { code: Stage; label: string; count: number }[];
   /* Students per current follow-up status; NONE = not followed up yet. */
   follow_ups: Record<FollowUpStatus | 'NONE', number>;
+  /* Submitted forms per review state (see ReviewState). Absent from an older API. */
+  approvals?: Partial<Record<ApprovalFilter, number>>;
 }
 
-/* Center Master (the tracking panel's /manage/centres; the same shape as in the Kalash admin panel). */
+/* ---------- Masters (the tracking panel's /manage/masters) ---------- */
+
+/* GET /manage/masters: the dropdown lists. stored_as: what the form stores (its code, or the linked master's id). */
+export interface MasterKind {
+  kind: string;
+  name: string;
+  count: number;
+  active: number;
+  can_add: boolean;
+  can_delete: boolean;
+  stored_as: 'code' | 'master';
+}
+/* GET /manage/masters/:kind: one choice. */
+export interface MasterOption {
+  id: string;
+  value: string;
+  code: string;
+  name_en: string;
+  name_mr: string | null;
+  order: number;
+  is_active: boolean;
+  /* Cannot be deleted. */
+  is_system: boolean;
+  in_use: boolean | number;
+}
+/* GET /manage/technologies/districts; all = every active technology (nothing selected). */
+export interface DistrictTechnologies {
+  district_id: string;
+  district: string;
+  all: boolean;
+  codes: string[];
+}
+/* GET /manage/documents. */
+export interface MasterDocument {
+  id: string;
+  code: string;
+  name_en: string;
+  name_mr: string | null;
+  required: boolean;
+  is_active: boolean;
+  is_system: boolean;
+  kind: DocumentKind;
+  order: number;
+  in_use: boolean | number;
+}
+/* GET /manage/fields (all of them, active or not). */
+export interface MasterField extends FieldConfig {
+  id: string;
+  is_active: boolean;
+  /* The types it can be given (absent from an older API: any for an own field, else only its own). */
+  types?: FieldType[];
+  created_at?: string;
+  updated_at?: string;
+  /* Set on a deleted field (GET /manage/fields/deleted). */
+  deleted_at?: string | null;
+}
+
+/* GET /manage/states: every state, active or not; districts = how many it has. */
+export interface MasterState {
+  id: string;
+  name: string;
+  code: string;
+  districts: number;
+  is_active: boolean;
+  in_use: boolean;
+}
+/* GET /manage/districts: every district, active or not; talukas = how many it has (absent from an older API). */
+export interface MasterDistrict {
+  id: string;
+  name: string;
+  code: string;
+  state_id?: string;
+  state: string;
+  talukas?: number;
+  is_active: boolean;
+  in_use: boolean;
+}
+/* GET /manage/talukas (paged). */
+export interface MasterTaluka {
+  id: string;
+  name: string;
+  code: string | null;
+  district_id: string;
+  district: string;
+  is_active: boolean;
+  in_use: boolean;
+}
+
+/* Center Master (the tracking panel's /manage/centres). */
 export interface CentreTechnology {
   code: string;
   name: string;
@@ -314,7 +730,7 @@ export interface Centre {
   contactPerson: string | null;
   contactNumber: string | null;
   email: string | null;
-  /* Allocated technologies, T01→T12. */
+  /* No longer used: the technologies a student may choose depend on the student's district (Masters → Technologies). */
   technologies: CentreTechnology[];
   isActive: boolean;
   createdAt: string;
@@ -342,4 +758,5 @@ export interface ManageUser {
   is_active: boolean;
   last_login_at: string | null;
   created_at: string;
+  updated_at?: string;
 }

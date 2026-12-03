@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { api, ApiError, type Realm } from '../api';
-import { useLang } from '../i18n';
+import { api, ApiError, panelChangeCount, type Realm } from '../api';
+import { docName, useLang } from '../i18n';
 import type { Options } from '../types';
 
 export const PROGRAM = 'ENTREPRENEURSHIP DEVELOPMENT PROGRAM';
@@ -60,16 +60,19 @@ export function Field({
       <label htmlFor={id}>
         {label} {required ? <span className="req">*</span> : null}
       </label>
-      {control}
-      {error ? (
-        <span className="err" role="alert" id={`${id}-err`}>
-          {error}
-        </span>
-      ) : hint ? (
-        <span className="hint" id={`${id}-hint`}>
-          {hint}
-        </span>
-      ) : null}
+      {/* The box and its note together: in a form whose rows line up (styles.css .grid.aligned) they share one row. */}
+      <div className="field-body">
+        {control}
+        {error ? (
+          <span className="err" role="alert" id={`${id}-err`}>
+            {error}
+          </span>
+        ) : hint ? (
+          <span className="hint" id={`${id}-hint`}>
+            {hint}
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -83,9 +86,15 @@ export function PasswordInput(props: {
   autoComplete: string;
   'aria-describedby'?: string;
   'aria-required'?: boolean;
+  /*
+   * Typed by the user every time (a final confirmation): no browser or password manager fills it in. Read-only until the
+   * user clicks or tabs into it (browsers do not fill a read-only field), and marked as not a saved password.
+   */
+  noFill?: boolean;
 }) {
   const { T } = useLang();
   const [show, setShow] = useState(false);
+  const [armed, setArmed] = useState(!props.noFill);
   /* The label says what the button does next; no aria-pressed as well, which would contradict it. */
   const label = show ? T('पासवर्ड लपवा', 'Hide password') : T('पासवर्ड दाखवा', 'Show password');
   return (
@@ -99,7 +108,12 @@ export function PasswordInput(props: {
         aria-invalid={props.invalid || undefined}
         aria-describedby={props['aria-describedby']}
         aria-required={props['aria-required']}
-        autoComplete={props.autoComplete}
+        autoComplete={props.noFill ? 'new-password' : props.autoComplete}
+        name={props.noFill ? `${props.id}-confirm` : undefined}
+        readOnly={!armed}
+        onFocus={() => setArmed(true)}
+        data-lpignore={props.noFill ? 'true' : undefined}
+        data-1p-ignore={props.noFill ? 'true' : undefined}
         maxLength={72}
       />
       <button type="button" className="pw-toggle" onClick={() => setShow(!show)} aria-label={label} title={label}>
@@ -132,26 +146,56 @@ export function Notice({ tone, children }: { tone: 'info' | 'warn' | 'ok' | 'err
   );
 }
 
-/* Dropdown values and document types (active masters only), fetched once per page load. */
-let optionsCache: Promise<Options> | null = null;
-export function loadOptions(): Promise<Options> {
-  optionsCache ??= api<Options>('/options')
-    .then((r) => r.data)
-    .catch((e) => {
-      optionsCache = null;
-      throw e;
+/*
+ * The form's fields, dropdown values and document types as the masters are now (GET /edp/options). Kept for a short while
+ * and shared by every part of the page; asked again when a page that uses them opens, and when the student comes back to the
+ * tab, so a change in Masters → Form fields reaches a form that is already open. An answer that changed nothing keeps the
+ * same object: nothing is drawn again.
+ */
+export const OPTIONS_FRESH_MS = 15_000;
+let optionsKept: { at: number; changes: number; text: string; value: Options } | null = null;
+let optionsAsked: Promise<Options> | null = null;
+const optionsListeners = new Set<(o: Options) => void>();
+export function loadOptions(maxAgeMs = OPTIONS_FRESH_MS): Promise<Options> {
+  const fresh = optionsKept && optionsKept.changes === panelChangeCount() && Date.now() - optionsKept.at < maxAgeMs;
+  if (fresh) return Promise.resolve(optionsKept!.value);
+  optionsAsked ??= api<Options>('/options')
+    .then((r) => {
+      const text = JSON.stringify(r.data);
+      const at = { at: Date.now(), changes: panelChangeCount() };
+      if (optionsKept?.text === text) {
+        Object.assign(optionsKept, at);
+        return optionsKept.value;
+      }
+      optionsKept = { ...at, text, value: r.data };
+      for (const tell of optionsListeners) tell(r.data);
+      return r.data;
+    })
+    .finally(() => {
+      optionsAsked = null;
     });
-  return optionsCache;
+  return optionsAsked;
 }
 export function useOptions(): Options | null {
-  const [options, setOptions] = useState<Options | null>(null);
+  const [options, setOptions] = useState<Options | null>(() => optionsKept?.value ?? null);
   useEffect(() => {
     let live = true;
-    loadOptions()
-      .then((o) => live && setOptions(o))
-      .catch(() => undefined);
+    const show = (o: Options) => {
+      if (live) setOptions(o);
+    };
+    optionsListeners.add(show);
+    const ask = () => void loadOptions().then(show, () => undefined);
+    const back = () => {
+      if (document.visibilityState === 'visible') ask();
+    };
+    ask();
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
     return () => {
       live = false;
+      optionsListeners.delete(show);
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('focus', back);
     };
   }, []);
   return options;
@@ -192,6 +236,7 @@ export function useRemoteList<T>(path: string | null, realm?: Realm): RemoteList
 /* Shown at the foot of every portal page: the documents to keep ready (the active document types). */
 export function DocumentsReady() {
   const options = useOptions();
+  const { lang } = useLang();
   if (!options?.document_types.length) return null;
   return (
     <aside className="docs-ready" aria-labelledby="docs-ready-title">
@@ -199,8 +244,8 @@ export function DocumentsReady() {
       <ol>
         {options.document_types.map((d) => (
           <li key={d.code}>
-            {d.name}
-            {d.is_mandatory ? <span className="req"> *</span> : /optional/i.test(d.name) ? null : <span className="muted"> (optional)</span>}
+            {docName(d, lang)}
+            {d.is_mandatory ? <span className="req"> *</span> : /optional/i.test(docName(d, lang)) ? null : <span className="muted"> (optional)</span>}
           </li>
         ))}
       </ol>
@@ -291,7 +336,11 @@ export function Modal({
     };
   }, []);
   return (
-    <div className="backdrop" onClick={() => close.current()}>
+    /*
+     * A click outside the dialog does not close it: a text selected with the mouse that ends outside (or any slip of the
+     * mouse) would lose what was typed. It closes by its own buttons (Cancel, Close, ✕), Escape, or when it is done.
+     */
+    <div className="backdrop">
       <div
         ref={ref}
         className={wide ? 'modal wide' : 'modal'}
@@ -299,7 +348,6 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
       >
         {closeLabel ? (
           <button type="button" className="modal-x" onClick={() => close.current()} aria-label={closeLabel} title={closeLabel}>

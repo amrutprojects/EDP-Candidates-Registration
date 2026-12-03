@@ -1,55 +1,37 @@
-# ENTREPRENEURSHIP DEVELOPMENT PROGRAM portal (edp.sumago.ai)
+# EDP-Candidates-Registration (branch `EDP-frontend/admin`)
 
-Student registration portal of the EDP by Sumago Infotech Pvt. Ltd., plus its tracking panel. It talks only to the
-`/api/v1/edp` endpoints of **amrut-kalash-api** (module `src/modules/students/edp`); it never calls the Amrut admin API.
+Student registration portal of the **Entrepreneurship Development Program** by Sumago Infotech Pvt. Ltd. (edp.sumago.ai), and its
+tracking panel `/manage`. It talks only to the `/api/v1/edp` endpoints of `edp_registration_api` (branch `EDP-api`).
+
+There is no approval by officers (no Divisional Officer, COEP or Head Office): the program team takes the applications, follows
+up with the students, verifies the documents, gives a form its final verification and puts final verified students into batches.
 
 | Path | Who | What |
 | --- | --- | --- |
-| `/register` | Student | Create account (first / middle / last name, email, mobile, password ×2). An OTP is emailed. |
-| `/verify` | Student | Enter the OTP (valid 5 minutes). Wrong code → "Incorrect OTP"; after 5 minutes → "OTP has expired". **Resend OTP** is offered once the OTP has expired and sends a new one, which replaces it. The countdowns follow the server (also after a reload or a login). The password chosen at sign-up goes with the OTP (kept in memory from the sign-up or login; asked for after a reload), so a sign-up made by someone else with the student's email cannot take the account over. |
-| `/login` | Student | Email + password, and **Forgot password?** |
-| `/forgot-password` | Student | Emails a link to set a new password (valid 30 minutes, usable once) to a registered email ID; any other gets "This email ID is not registered. Kindly check your email ID." |
-| `/reset-password?token=…` | Student | The emailed link: new password ×2, then back to the login. Every other session of the account is signed out. |
-| `/application` | Student | Step 1 of 3 – Basic Details, Step 2 of 3 – Main Form, Step 3 of 3 – Upload Documents. Saved as typed, so the student resumes where they stopped. After submission (final: no edit or resubmission): the submitted registration, read-only. |
-| `/manage/login`, `/manage` | EDP team | Tracking panel: every account with its stage (OTP pending, verified, step 1, step 2, submitted), with follow-ups (status + note) per student; `/manage/applicants/:id` shows one student's full form and documents. |
-| `/manage/settings` | EDP team | What the portal says, edited without a release: the **support contact** line shown after a submission, the **welcome message** (the congratulations popup) and the **Help button** (a heading and up to four name / value lines). An admin saves them, a viewer reads them. |
+| `/register`, `/verify`, `/login`, `/forgot-password`, `/reset-password` | Student | Create an account (OTP by SMS to the mobile number), log in, reset the password by an e-mailed link. |
+| `/application` | Student | Step 1 Basic Details, Step 2 Main Form, Step 3 Upload Documents. Every field, label (Marathi / English), check, choice and document comes from the masters (`GET /edp/options`). Saved as typed; submitted once. |
+| `/manage/login` | Program team | Sign-in of the tracking panel. |
+| `/manage/dashboard` | Program team | Students by stage, district, category, technology, centre, documents and final verification; each figure opens the list. |
+| `/manage` | Program team | Applicants: every account with how far it got; filters (name, district, category, technology, centre, stage of application, documents, mobile no., final verification, follow-up); follow-ups (status + note); View, Delete (to the Trash; restore from the Trash), Final verify (one or the ticked ones, after "Are you sure?"), Create batch from the ticked final verified students. |
+| `/manage/applicants/:id` | Program team | One student: the whole form, documents (verify each, view, download, ZIP), final verification and taking it back, verification history, changes, follow-ups, send back to the candidate (when switched on in Settings). `/edit` corrects the form until its final verification. |
+| `/manage/batches` | Program team | Batches: exactly the batch size of final verified students of one district, at a centre, with a technology, dates and delivery mode. Start and end a batch after "Are you sure?" and the user's e-mail and password. |
+| `/manage/masters` | Program team | Dropdown lists, technologies (per district), documents, form fields (type, step, order, labels, help, required, active, checks and own checks with "Try it"), states, districts, talukas, Center Master: add, edit, activate / deactivate, delete. |
+| `/manage/users`, `/manage/settings` | Admin | Panel users (ADMIN / VIEWER); batch size (default and per district), support contact, welcome message, Help button, rejection e-mail and resubmission. |
 
-A submitted form stays in the EDP system (registration ID `EDP-000001`, …); the EDP team sees it in the tracking
-panel (`/manage`, View on a student). Dropdowns list only active master values. After submitting, the student sees whom to
-contact with a query (email ID and mobile number from the API settings below).
-
-Students are congratulated as soon as the OTP is verified and the account exists, and every student screen has a **Help**
-button in its bottom-right corner. Both are written on `/manage/settings` (sent to the portal with `GET /edp/options`), so
-the wording and the contact details change without a build; until an admin saves them the portal uses its own text and
-`EDP_SUPPORT_EMAIL` / `EDP_SUPPORT_MOBILE`.
+A VIEWER sees everything and changes nothing.
 
 ## Run locally
 
 ```bash
 npm install
-npm run dev        # http://localhost:5175, /api proxied to http://localhost:5001
+npm run dev        # http://localhost:5175, /api proxied to http://localhost:5001 (VITE_API_PROXY_TARGET)
 ```
 
-API side (amrut-kalash-api): `npm run migration:run`, then `npm run edp:admin` to create a tracking-panel sign-in
-(credentials written to `.edp-admin-credentials`, git-ignored). Without SMTP settings the OTP is written to the API log
-(development only).
+Start the API first (`edp_registration_api`, branch `EDP-api`: `npm run db:migrate`, `npm run db:seed`, `npm run dev`).
 
 ## Configuration
 
-Frontend (`.env`, see `.env.example`): `VITE_API_BASE_URL` (default `/api/v1`), `VITE_API_PROXY_TARGET` (dev server only).
-
-API (`.env` of amrut-kalash-api, see its `.env.example`):
-
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`: the OTP and password reset emails. Gmail:
-  `smtp.gmail.com`, `465`, `SMTP_SECURE=true`, an app password.
-- `EDP_OTP_TTL_SECONDS` (default 300 = 5 minutes), `EDP_OTP_RESEND_SECONDS` (default: the OTP lifetime, i.e. a new OTP
-  once the current one has expired), `EDP_RATE_LIMIT_MAX`, `EDP_SESSION_HOURS`, optional `EDP_JWT_SECRET`.
-- `EDP_SUPPORT_EMAIL`, `EDP_SUPPORT_MOBILE`: the contact shown after submitting and in the Help button, until an admin
-  sets them on `/manage/settings`; change them and restart the API (no portal build needed).
-- `EDP_PORTAL_URL`: the portal address used in the password reset link (default `https://edp.sumago.ai` in production,
-  `http://localhost:5175` otherwise).
-- `EDP_ADMIN_EMAIL`, `EDP_ADMIN_PASSWORD`: tracking-panel sign-in created by `npm run seed` (production).
-- Add `https://edp.sumago.ai` to `FRONTEND_URL` when the portal calls the API on another origin.
+`.env` (see `.env.example`): `VITE_API_BASE_URL` (default `/api/v1`), `VITE_API_PROXY_TARGET` (dev server only).
 
 ## Build
 

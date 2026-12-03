@@ -1,8 +1,9 @@
 /*
- * Client-side checks matching the API's rules (amrut-kalash-api registration.validation.ts and edp.validation.ts), so
- * most mistakes are shown before anything is sent. The server checks everything again.
+ * Client-side checks matching the API's rules, so most mistakes are shown before anything is sent; the server checks
+ * everything again. A field of the form is checked by its type, its choices and its checks in Masters → Form fields only:
+ * nothing of it is fixed here. The account pages (sign-up, sign-in) have their own checks.
  */
-import type { Form, FormField, Options } from './types';
+import type { CustomCheck, DocumentKind, FieldType, FieldValidation, Form, FormField, RuleType, ValidationRule } from './types';
 
 const NAME_RE = /^[\p{L}\p{M}][\p{L}\p{M} .'-]*$/u;
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -56,15 +57,22 @@ export function nameIssue(label: string, v: string, max: number, required = true
     return T(`${labelMr}: फक्त अक्षरे, स्पेस आणि . ' - ही चिन्हे वापरता येतात`, `${label} may contain only letters, spaces and . ' -`);
   return null;
 }
-export function emailIssue(v: string, T: Pick = EN): string | null {
-  if (!v.trim()) return T('ईमेल आवश्यक आहे', 'Email is required');
-  return EMAIL_RE.test(v.trim()) ? null : T('योग्य ईमेल पत्ता टाका', 'Enter a valid email address');
+/*
+ * The checks below name the field by `label`: on the form its current label (Masters → Form fields), already in the screen's
+ * language; on the account pages the portal's own name.
+ */
+export function emailIssue(v: string, T: Pick = EN, label?: string): string | null {
+  if (!v.trim()) return label ? T(`${label} आवश्यक आहे`, `${label} is required`) : T('ईमेल आवश्यक आहे', 'Email is required');
+  if (EMAIL_RE.test(v.trim())) return null;
+  return label
+    ? T(`${label}: योग्य ईमेल पत्ता टाका`, `${label} must be a valid email address`)
+    : T('योग्य ईमेल पत्ता टाका', 'Enter a valid email address');
 }
-export function mobileIssue(v: string, T: Pick = EN): string | null {
-  if (!v.trim()) return T('मोबाईल क्रमांक आवश्यक आहे', 'Mobile number is required');
+export function mobileIssue(v: string, T: Pick = EN, label = T('मोबाईल क्रमांक', 'Mobile number')): string | null {
+  if (!v.trim()) return T(`${label} आवश्यक आहे`, `${label} is required`);
   return /^[6-9]\d{9}$/.test(normaliseMobile(v))
     ? null
-    : T('मोबाईल क्रमांक ६–९ ने सुरू होणारा १० अंकी भारतीय क्रमांक असावा', 'Mobile number must be a 10-digit Indian number starting 6–9');
+    : T(`${label} ६–९ ने सुरू होणारा १० अंकी भारतीय क्रमांक असावा`, `${label} must be a 10-digit Indian number starting 6–9`);
 }
 export function passwordIssue(v: string, T: Pick = EN): string | null {
   if (!v) return T('पासवर्ड आवश्यक आहे', 'Password is required');
@@ -74,25 +82,19 @@ export function passwordIssue(v: string, T: Pick = EN): string | null {
   if (!/[0-9]/.test(v)) return T('पासवर्डमध्ये किमान एक अंक (0–9) असावा', 'Password must contain a digit');
   return null;
 }
-export function aadhaarIssue(v: string): string | null {
+export function aadhaarIssue(v: string, T: Pick = EN, label = T('आधार क्रमांक', 'Aadhaar number')): string | null {
   const d = v.replace(/[\s-]/g, '');
-  if (!d) return 'Aadhaar number is required';
-  return /^[2-9]\d{11}$/.test(d) && verhoeffValid(d) ? null : 'Aadhaar number must be 12 digits with a valid checksum';
+  if (!d) return T(`${label} आवश्यक आहे`, `${label} is required`);
+  return /^[2-9]\d{11}$/.test(d) && verhoeffValid(d)
+    ? null
+    : T(`${label} १२ अंकी व योग्य असावा`, `${label} must be 12 digits with a valid checksum`);
 }
-export function dobIssue(v: string, today = new Date()): string | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
-  if (!m) return 'Date of birth is required';
-  const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!));
-  if (d.getUTCMonth() !== +m[2]! - 1) return 'Date of birth is not a real date';
-  if (d > today) return 'Date of birth cannot be in the future';
-  const age =
-    today.getUTCFullYear() - d.getUTCFullYear() - (today < new Date(Date.UTC(today.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())) ? 1 : 0);
-  return age < 14 || age > 100 ? 'Applicant must be between 14 and 100 years old' : null;
-}
-const required = (label: string) => (v: string) => (v.trim() ? null : `${label} is required`);
-const text = (label: string, max: number) => (v: string) =>
-  !v.trim() ? `${label} is required` : v.trim().length > max ? `${label} must be at most ${max} characters` : null;
 
+
+/*
+ * The fields' names when the API does not send the Form fields master (GET /edp/options → fields); otherwise its labels
+ * are used everywhere.
+ */
 export const FIELD_LABELS: Record<FormField, string> = {
   first_name: 'First Name',
   last_name: 'Last Name',
@@ -107,7 +109,6 @@ export const FIELD_LABELS: Record<FormField, string> = {
   caste_id: 'Caste',
   gender: 'Gender',
   marital_status: 'Marital Status',
-  blood_group_id: 'Blood Group',
   permanent_address: 'Permanent Address',
   landmark: 'Landmark',
   district_id: 'District',
@@ -118,17 +119,14 @@ export const FIELD_LABELS: Record<FormField, string> = {
   disability_status: 'Person with Disability',
   disability_type: 'Type of Disability',
   disability_certificate_number: 'Disability Certificate Number',
-  bank_name: 'Bank Name',
-  bank_branch_name: 'Branch Name',
-  bank_account_number: 'Account Number',
-  bank_ifsc_code: 'IFSC Code',
   region_id: 'Course District',
   centre_id: 'Center Name',
   technology: 'Technology',
   education_id: 'Education Qualification',
+  educational_status: 'Educational Status',
   qualification_name: 'Qualification Name',
   qualification_stream: 'Subject / Stream / Branch',
-  qualification_board: 'Board / University',
+  qualification_board: 'College Name',
   qualification_completed_on: 'Qualification Completed On',
   grading_type: 'Grading Type',
   cgpa_scale: 'CGPA Scale',
@@ -136,161 +134,444 @@ export const FIELD_LABELS: Record<FormField, string> = {
   qualification_class: 'Class / Division',
 };
 
-/*
- * Banking Details, the same rules as the API's edp.validation.ts. A bank or branch name carries ordinary punctuation
- * ("HDFC Bank Ltd.", "M.G. Road & Camp (Pune)"); an Indian account number is 9–18 digits (spaces and dashes a
- * passbook prints are ignored); an IFSC is four letters, a zero, then six letters or digits.
- */
-const BANK_NAME_RE = /^[\p{L}\p{M}\d][\p{L}\p{M}\d .,'’()/&-]*$/u;
-export const bankNameIssue =
-  (label: string) =>
-  (v: string): string | null => {
-    const t = v.trim();
-    if (!t) return `${label} is required`;
-    if (t.length < 2) return `${label} must be at least 2 characters`;
-    if (t.length > 150) return `${label} must be at most 150 characters`;
-    return BANK_NAME_RE.test(t) ? null : `${label} may contain only letters, digits, spaces and . , ' ( ) / & -`;
-  };
-export const normaliseAccountNumber = (v: string) => v.replace(/[\s-]/g, '');
-export function accountNumberIssue(v: string): string | null {
-  if (!v.trim()) return 'Account number is required';
-  return /^\d{9,18}$/.test(normaliseAccountNumber(v)) ? null : 'Account number must be 9 to 18 digits';
-}
-export const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
-export function ifscIssue(v: string): string | null {
-  if (!v.trim()) return 'IFSC code is required';
-  return IFSC_RE.test(v.trim().toUpperCase()) ? null : 'IFSC code must be 11 characters, e.g. SBIN0001234';
-}
-
 /* Fields shown only in some cases, and checked only then (the API ignores and clears them otherwise). */
 export const isDisabled = (form: Form) => form.disability_status === 'Yes';
 export const isCgpa = (form: Form) => form.grading_type === 'CGPA';
 
 /* Today as YYYY-MM-DD in this browser's time zone. */
 export const localToday = (now = new Date()) => new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+/* Whole years from the day to today (both YYYY-MM-DD). */
+export const ageOn = (day: string, today: string) =>
+  Number(today.slice(0, 4)) - Number(day.slice(0, 4)) - (today.slice(5) < day.slice(5) ? 1 : 0);
 
-export function pinCodeIssue(v: string): string | null {
-  if (!v.trim()) return 'PIN code is required';
-  return /^[1-9]\d{5}$/.test(v.trim()) ? null : 'PIN code must be 6 digits and cannot start with 0';
-}
-export function completedOnIssue(v: string, today = localToday()): string | null {
+/* A YYYY-MM-DD that is a real day of the calendar. */
+export const realDate = (v: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
-  if (!m) return 'Qualification completion date is required';
+  if (!m) return false;
   const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!));
-  if (d.getUTCMonth() !== +m[2]! - 1 || d.getUTCDate() !== +m[3]!) return 'Qualification completion date is not a real date';
-  return v > today ? 'Qualification completion date cannot be in the future' : null;
+  return d.getUTCMonth() === +m[2]! - 1 && d.getUTCDate() === +m[3]!;
+};
+
+/* A field to check, as the masters define it: its current label, whether it must be filled, and its choices (dropdowns). */
+export interface FieldRule {
+  key: string;
+  label: string;
+  required: boolean;
+  type: FieldType;
+  /* The values that can be chosen; null = not a dropdown, or its list is not known. */
+  choices: readonly string[] | null;
+  /* Drawn by its type alone: an own field, or one of the program's given another type. */
+  plain?: boolean;
+  /* The field's checks (Masters → Form fields). */
+  validation?: FieldValidation | null;
+  /* The field its "different from" check names, when that one is asked: its key and its label. */
+  other?: { key: string; label: string } | null;
 }
-export function scoreIssue(v: string, gradingType: string, cgpaScale: string): string | null {
-  const t = v.trim();
-  if (!t) return 'Score is required';
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return 'Score must be a number with at most 2 decimal places';
-  const n = Number(t);
-  if (gradingType === 'CGPA') {
-    const scale = Number(cgpaScale);
-    if (!scale) return null; /* the scale itself is reported missing */
-    return n > scale ? `CGPA must be between 0 and ${scale}` : null;
+interface RuleContext {
+  form: Form;
+  T: Pick;
+  today?: string;
+}
+/* Longest values of the own fields (sarthi-api CUSTOM_VALUE_MAX). */
+export const OWN_TEXT_MAX = 250;
+export const OWN_TEXTAREA_MAX = 2000;
+
+const max =
+  (n: number): Check =>
+  (v, f, { T }) =>
+    v.length > n ? T(`${f.label}: जास्तीत जास्त ${mrNum(n)} वर्ण`, `${f.label} must be at most ${n} characters`) : null;
+type Check = (v: string, f: FieldRule, ctx: RuleContext) => string | null;
+
+/* The values chosen in a Checkboxes answer (a JSON array, '' = none); null = it is not one. */
+export function chosen(v: string): string[] | null {
+  if (!v.trim()) return [];
+  try {
+    const list: unknown = JSON.parse(v);
+    return Array.isArray(list) && list.every((x) => typeof x === 'string') ? (list as string[]) : null;
+  } catch {
+    return null;
   }
-  if (gradingType === 'PERCENTAGE') return n > 100 ? 'Percentage must be between 0 and 100' : null;
+}
+export const chosenText = (values: readonly string[]) => (values.length ? JSON.stringify(values) : '');
+export const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const YEAR_MIN = 1900;
+export const YEAR_MAX = 2100;
+
+/* The fields checked by type: the own ones, and a known one given another type. */
+const OWN: Partial<Record<FieldType, Check>> = {
+  TEXT: max(OWN_TEXT_MAX),
+  TEXTAREA: max(OWN_TEXTAREA_MAX),
+  EMAIL: (v, f, { T }) =>
+    v.length <= 254 && EMAIL_RE.test(v) ? null : T(`${f.label}: योग्य ईमेल पत्ता टाका`, `${f.label} must be a valid email address`),
+  MOBILE: (v, f, { T }) =>
+    /^[6-9]\d{9}$/.test(normaliseMobile(v))
+      ? null
+      : T(`${f.label} ६–९ ने सुरू होणारा १० अंकी भारतीय क्रमांक असावा`, `${f.label} must be a 10-digit Indian number starting 6–9`),
+  URL: (v, f, { T }) =>
+    /^https?:\/\/[^\s.]+\.[^\s]+$/i.test(v)
+      ? null
+      : T(`${f.label}: http:// किंवा https:// ने सुरू होणारा वेब पत्ता टाका`, `${f.label} must be a web address starting with http:// or https://`),
+  TIME: (v, f, { T }) => (TIME_RE.test(v) ? null : T(`${f.label}: वेळ HH:MM स्वरूपात टाका`, `${f.label} must be a time in HH:MM format`)),
+  MONTH: (v, f, { T }) =>
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? null : T(`${f.label}: महिना YYYY-MM स्वरूपात टाका`, `${f.label} must be a month in YYYY-MM format`),
+  YEAR: (v, f, { T }) =>
+    /^\d{4}$/.test(v) && Number(v) >= YEAR_MIN && Number(v) <= YEAR_MAX
+      ? null
+      : T(`${f.label}: योग्य वर्ष टाका, उदा. २०२६`, `${f.label} must be a year, e.g. 2026`),
+  CHECKBOXES: (v, f, { T }) => {
+    const list = chosen(v);
+    return list && new Set(list).size === list.length && (!f.choices?.length || list.every((x) => f.choices!.includes(x)))
+      ? null
+      : T(`${f.label}: यादीतील योग्य पर्याय निवडा`, `Select valid choices for ${f.label}`);
+  },
+  YES_NO: (v, f, { T }) => (v === 'Yes' || v === 'No' ? null : T(`${f.label}: होय किंवा नाही निवडा`, `${f.label}: select Yes or No`)),
+  CONSENT: (v, f, { T }) => (v === 'Yes' ? null : notTicked(f.label, T)),
+  NUMBER: (v, f, { T }) => (/^-?\d{1,12}(\.\d{1,4})?$/.test(v) ? null : T(`${f.label}: संख्या टाका`, `${f.label} must be a number`)),
+  DATE: (v, f, { T }) => (realDate(v) ? null : T(`${f.label}: योग्य तारीख निवडा`, `${f.label} is not a real date`)),
+};
+
+const notTicked = (label: string, T: Pick) => T(`${label}: खूण करणे आवश्यक आहे`, `${label} must be ticked`);
+/* Their answer is not one value of their choices: checked by type. */
+const NOT_ONE_CHOICE = new Set<FieldType>(['CHECKBOXES', 'YES_NO', 'CONSENT']);
+
+/* ---------- The checks of a field (Masters → Form fields → Validation) ---------- */
+
+/*
+ * What an answer is made of, and which of these go together on one field (as ipp_backend program/validation.ts): some answers
+ * are both (a mobile number is digits only, a PAN letters and digits), others never are (letters only and digits only, a PIN
+ * code and a PAN, an e-mail and anything else). A field cannot have two that no answer keeps: it could never be filled in.
+ */
+const FORMAT_RULES = ['letters', 'digits', 'letters_digits', 'pin_code', 'pan', 'ifsc', 'email', 'indian_mobile', 'aadhaar'] as const;
+type FormatRule = (typeof FORMAT_RULES)[number];
+const GOES_WITH: Record<FormatRule, readonly FormatRule[]> = {
+  letters: ['letters_digits'],
+  digits: ['letters_digits', 'pin_code', 'indian_mobile', 'aadhaar'],
+  letters_digits: ['letters', 'digits', 'pin_code', 'pan', 'ifsc', 'indian_mobile', 'aadhaar'],
+  pin_code: ['digits', 'letters_digits'],
+  pan: ['letters_digits'],
+  ifsc: ['letters_digits'],
+  email: [],
+  indian_mobile: ['digits', 'letters_digits'],
+  aadhaar: ['digits', 'letters_digits'],
+};
+const isFormatRule = (t: RuleType): t is FormatRule => (FORMAT_RULES as readonly string[]).includes(t);
+/* Whether some answer can keep both rules (any two that are not both about what an answer is made of can). */
+export const goTogether = (a: RuleType, b: RuleType): boolean =>
+  !isFormatRule(a) || !isFormatRule(b) || a === b || GOES_WITH[a].includes(b);
+
+/* The rules that fit a type of field, in the order they are checked. */
+const RULES_BY_TYPE: Partial<Record<FieldType, readonly RuleType[]>> = {
+  TEXT: [
+    'letters',
+    'digits',
+    'letters_digits',
+    'no_spaces',
+    'uppercase',
+    'pin_code',
+    'pan',
+    'ifsc',
+    'email',
+    'indian_mobile',
+    'aadhaar',
+    'min_length',
+    'max_length',
+    'different_from',
+  ],
+  TEXTAREA: ['letters', 'letters_digits', 'uppercase', 'min_length', 'max_length', 'different_from'],
+  EMAIL: ['different_from'],
+  MOBILE: ['different_from'],
+  URL: ['different_from'],
+  NUMBER: ['whole_number', 'min_digits', 'max_digits', 'max_decimals', 'min_value', 'max_value', 'different_from', 'grading_scale'],
+  DATE: ['not_future', 'not_past', 'min_date', 'max_date', 'min_age', 'max_age'],
+  TIME: ['min_time', 'max_time'],
+  MONTH: ['not_future', 'not_past'],
+  YEAR: ['min_value', 'max_value', 'not_future', 'not_past'],
+  CHECKBOXES: ['min_choices', 'max_choices'],
+};
+/* None of the others: the type itself, or its choices, are checked. */
+export const rulesOf = (type: FieldType): readonly RuleType[] => RULES_BY_TYPE[type] ?? [];
+/* What a rule's limit is (field = another field of the form, by its key); null = the rule has none. */
+export const limitOf = (type: RuleType): 'number' | 'date' | 'time' | 'field' | null =>
+  type === 'different_from'
+    ? 'field'
+    : /^m(in|ax)_date$/.test(type)
+      ? 'date'
+      : /^m(in|ax)_time$/.test(type)
+        ? 'time'
+        : /^m(in|ax)_/.test(type)
+          ? 'number'
+          : null;
+/* Checked against the other answers of the form, after the field's own checks. */
+const ACROSS: readonly RuleType[] = ['different_from', 'grading_scale'];
+
+const digitsIn = (v: string) => v.replace(/\D/g, '').length;
+
+/*
+ * Each rule: whether an answer keeps it (n, or at = a day or a time, is its limit), and what is said when it does not, in
+ * Marathi and English (with the limit as it is read there).
+ */
+interface RuleDef {
+  ok: (v: string, n: number, today: string, at: string) => boolean;
+  says: (label: string, mr: string, en: string) => [mr: string, en: string];
+}
+const RULES: Record<RuleType, RuleDef> = {
+  letters: {
+    ok: (v) => /^[\p{L}\p{M} .'’-]+$/u.test(v),
+    says: (l) => [`${l}: फक्त अक्षरे आणि स्पेस वापरता येतात`, `${l} may contain only letters and spaces`],
+  },
+  digits: { ok: (v) => /^[0-9]+$/.test(v), says: (l) => [`${l}: फक्त अंक वापरता येतात`, `${l} may contain only digits`] },
+  letters_digits: {
+    ok: (v) => /^[\p{L}\p{M}\p{N} ]+$/u.test(v),
+    says: (l) => [`${l}: फक्त अक्षरे, अंक आणि स्पेस वापरता येतात`, `${l} may contain only letters, digits and spaces`],
+  },
+  no_spaces: { ok: (v) => !/\s/.test(v), says: (l) => [`${l}: स्पेस वापरता येत नाही`, `${l} cannot contain spaces`] },
+  uppercase: { ok: (v) => v === v.toUpperCase(), says: (l) => [`${l}: मोठ्या (कॅपिटल) अक्षरांत लिहा`, `${l} must be in capital letters`] },
+  pin_code: { ok: (v) => /^[1-9]\d{5}$/.test(v), says: (l) => [`${l}: नेमके ६ अंक टाका`, `${l} must be exactly 6 digits`] },
+  pan: {
+    ok: (v) => /^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(v),
+    says: (l) => [`${l}: योग्य PAN टाका, उदा. ABCDE1234F`, `${l} must be a valid PAN, e.g. ABCDE1234F`],
+  },
+  ifsc: {
+    ok: (v) => /^[A-Z]{4}0[A-Z0-9]{6}$/i.test(v),
+    says: (l) => [`${l}: योग्य IFSC कोड टाका, उदा. SBIN0001234`, `${l} must be a valid IFSC code, e.g. SBIN0001234`],
+  },
+  min_length: { ok: (v, n) => v.length >= n, says: (l, mr, en) => [`${l}: किमान ${mr} वर्ण`, `${l} must be at least ${en} characters`] },
+  max_length: { ok: (v, n) => v.length <= n, says: (l, mr, en) => [`${l}: जास्तीत जास्त ${mr} वर्ण`, `${l} must be at most ${en} characters`] },
+  whole_number: { ok: (v) => /^-?\d+$/.test(v), says: (l) => [`${l}: पूर्णांक टाका`, `${l} must be a whole number`] },
+  min_digits: { ok: (v, n) => digitsIn(v) >= n, says: (l, mr, en) => [`${l}: किमान ${mr} अंक असावेत`, `${l} must have at least ${en} digits`] },
+  max_digits: {
+    ok: (v, n) => digitsIn(v) <= n,
+    says: (l, mr, en) => [`${l}: जास्तीत जास्त ${mr} अंक असावेत`, `${l} must have at most ${en} digits`],
+  },
+  min_value: { ok: (v, n) => Number(v) >= n, says: (l, mr, en) => [`${l}: किमान ${mr} असावे`, `${l} must be at least ${en}`] },
+  max_value: { ok: (v, n) => Number(v) <= n, says: (l, mr, en) => [`${l}: जास्तीत जास्त ${mr} असावे`, `${l} must be at most ${en}`] },
+  /* A day, a month or a year, against as much of today. */
+  not_future: {
+    ok: (v, _n, today) => v <= today.slice(0, v.length),
+    says: (l) => [`${l} भविष्यातील असू शकत नाही`, `${l} cannot be in the future`],
+  },
+  not_past: {
+    ok: (v, _n, today) => v >= today.slice(0, v.length),
+    says: (l) => [`${l} भूतकाळातील असू शकत नाही`, `${l} cannot be in the past`],
+  },
+  min_date: {
+    ok: (v, _n, _today, at) => v >= at,
+    says: (l, mr, en) => [`${l} ${mr} किंवा त्यानंतरची असावी`, `${l} must be on or after ${en}`],
+  },
+  max_date: {
+    ok: (v, _n, _today, at) => v <= at,
+    says: (l, mr, en) => [`${l} ${mr} किंवा त्यापूर्वीची असावी`, `${l} must be on or before ${en}`],
+  },
+  min_age: {
+    ok: (v, n, today) => ageOn(v, today) >= n,
+    says: (l, mr, en) => [`${l}: वय किमान ${mr} वर्षे असावे`, `${l}: age must be at least ${en} years`],
+  },
+  max_age: {
+    ok: (v, n, today) => ageOn(v, today) <= n,
+    says: (l, mr, en) => [`${l}: वय जास्तीत जास्त ${mr} वर्षे असावे`, `${l}: age must be at most ${en} years`],
+  },
+  min_time: {
+    ok: (v, _n, _today, at) => v >= at,
+    says: (l, mr, en) => [`${l}: वेळ ${mr} किंवा त्यानंतरची असावी`, `${l} must be ${en} or later`],
+  },
+  max_time: {
+    ok: (v, _n, _today, at) => v <= at,
+    says: (l, mr, en) => [`${l}: वेळ ${mr} किंवा त्यापूर्वीची असावी`, `${l} must be ${en} or earlier`],
+  },
+  min_choices: {
+    ok: (v, n) => (chosen(v)?.length ?? 0) >= n,
+    says: (l, mr, en) => [`${l}: किमान ${mr} पर्याय निवडा`, `${l}: choose at least ${en}`],
+  },
+  max_choices: {
+    ok: (v, n) => (chosen(v)?.length ?? 0) <= n,
+    says: (l, mr, en) => [`${l}: जास्तीत जास्त ${mr} पर्याय निवडा`, `${l}: choose at most ${en}`],
+  },
+  email: {
+    ok: (v) => v.length <= 254 && EMAIL_RE.test(v),
+    says: (l) => [`${l}: योग्य ईमेल पत्ता टाका`, `${l} must be a valid email address`],
+  },
+  /* +91, a 0 and spaces in front are allowed. */
+  indian_mobile: {
+    ok: (v) => /^[6-9]\d{9}$/.test(normaliseMobile(v)),
+    says: (l) => [`${l} ६–९ ने सुरू होणारा १० अंकी भारतीय क्रमांक असावा`, `${l} must be a 10-digit Indian number starting 6–9`],
+  },
+  /* Spaces and hyphens between the digits are allowed. */
+  aadhaar: {
+    ok: (v) => {
+      const d = v.replace(/[\s-]/g, '');
+      return /^[2-9]\d{11}$/.test(d) && verhoeffValid(d);
+    },
+    says: (l) => [`${l} १२ अंकी व योग्य असावा`, `${l} must be 12 digits with a valid checksum`],
+  },
+  max_decimals: {
+    ok: (v, n) => (v.split('.')[1]?.length ?? 0) <= n,
+    says: (l, mr, en) =>
+      en === '0' ? [`${l}: पूर्णांक टाका`, `${l} must be a whole number`] : [`${l}: जास्तीत जास्त ${mr} दशांश स्थळे`, `${l} must have at most ${en} decimal places`],
+  },
+  /* Across fields (checkFields): their messages are made there. */
+  different_from: { ok: () => true, says: (l) => [l, l] },
+  grading_scale: { ok: () => true, says: (l) => [l, l] },
+};
+/* A rule that can be checked: one this portal knows, with its limit when it needs one. */
+const usable = (r: ValidationRule) => {
+  if (!RULES[r.type]) return false;
+  const limit = limitOf(r.type);
+  if (limit === 'number') return typeof r.value === 'number';
+  if (limit === null) return true;
+  if (limit === 'field') return typeof r.value === 'string' && r.value !== '';
+  return typeof r.value === 'string' && (limit === 'date' ? realDate(r.value) : TIME_RE.test(r.value));
+};
+function ruleMessage(r: ValidationRule, label: string, T: Pick): string {
+  /* A day as dd/mm/yyyy; a time as it is; a number without thousands (it may be a year), in Marathi in its digits. */
+  const en = typeof r.value === 'number' ? String(r.value) : (r.value ?? '').split('-').reverse().join('/');
+  const mr = typeof r.value === 'number' ? r.value.toLocaleString('mr-IN', { useGrouping: false, maximumFractionDigits: 10 }) : en;
+  return T(...RULES[r.type].says(label, mr, en));
+}
+const customMessage = (c: CustomCheck, T: Pick) => T(c.message_mr?.trim() ? c.message_mr : c.message_en, c.message_en);
+/* What the server says when it could not make a check (a JavaScript function that fails or takes too long). */
+const notChecked = (label: string, T: Pick) =>
+  T(`${label} तपासता आले नाही. कृपया कार्यक्रम कार्यालयाशी संपर्क साधा.`, `${label} could not be checked. Please contact the programme office.`);
+
+/* Whether the whole answer matches the expression; null = the expression cannot be used here (the server decides). */
+export function wholeMatch(source: string, flags: string | undefined, v: string): boolean | null {
+  try {
+    return new RegExp(`^(?:${source})$`, flags).test(v);
+  } catch {
+    return null;
+  }
+}
+/* Why an expression does not compile, by itself and as the whole answer; '' = it does. */
+export function regexIssue(source: string, flags: string): string {
+  try {
+    new RegExp(source, flags);
+    new RegExp(`^(?:${source})$`, flags);
+    return '';
+  } catch (e) {
+    return (e instanceof Error ? e.message.split(': ').pop() : '') || 'it does not compile';
+  }
+}
+
+/* What the first check says that the answer does not keep: the rules in their order, then the expressions in theirs. A
+ * JavaScript function is never run here: the server runs it when the step is saved. */
+const brokenCheck: Check = (v, f, { T, today = localToday() }) => {
+  for (const type of rulesOf(f.type)) {
+    if (ACROSS.includes(type)) continue;
+    const r = f.validation?.rules?.find((x) => x.type === type);
+    if (r && usable(r) && !RULES[type].ok(v, Number(r.value ?? 0), today, String(r.value ?? ''))) return ruleMessage(r, f.label, T);
+  }
+  const broken = f.validation?.custom?.find((c) => c.kind === 'REGEX' && wholeMatch(c.source, c.flags, v) === false);
+  return broken ? customMessage(broken, T) : null;
+};
+
+/* A message the server sent in English about a check of the field, in the screen's language; any other one as it is. */
+export function checkSaid(message: string, v: FieldValidation | null | undefined, labels: { en: string; shown: string }, T: Pick): string {
+  if (!v) return message;
+  const custom = v.custom?.find((c) => c.message_en === message);
+  if (custom) return customMessage(custom, T);
+  if (message === notChecked(labels.en, EN)) return notChecked(labels.shown, T);
+  const r = v.rules?.find((x) => usable(x) && ruleMessage(x, labels.en, EN) === message);
+  return r ? ruleMessage(r, labels.shown, T) : message;
+}
+
+/* Fields asked only in some cases (and cleared otherwise): the disability details, and the CGPA scale. */
+export function isAsked(key: string, form: Form): boolean {
+  if (key === 'disability_type' || key === 'disability_certificate_number') return isDisabled(form);
+  return key !== 'cgpa_scale' || isCgpa(form);
+}
+
+/* The day `years` years before `day` (29 February → 28 February in a common year). */
+function yearsBefore(day: string, years: number): Date {
+  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+  const last = new Date(Date.UTC(y - years, m, 0)).getUTCDate();
+  return new Date(Date.UTC(y - years, m - 1, Math.min(d, last)));
+}
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+/*
+ * The days a date field's calendar offers, by its rules: not in the future or the past, from / until a day, and the ages
+ * (youngest: born on or before today that many years ago; oldest: born after today one year more ago). Undefined = no limit.
+ * A day typed outside them is still checked and named by the rule it breaks.
+ */
+export function dateLimits(rules: readonly ValidationRule[], today = localToday()): { min?: string; max?: string } {
+  let min: string | undefined;
+  let max: string | undefined;
+  const from = (d: string) => void (min = !min || d > min ? d : min);
+  const until = (d: string) => void (max = !max || d < max ? d : max);
+  for (const r of rules) {
+    if (!usable(r)) continue;
+    if (r.type === 'not_future') until(today);
+    else if (r.type === 'not_past') from(today);
+    else if (r.type === 'min_date') from(String(r.value));
+    else if (r.type === 'max_date') until(String(r.value));
+    else if (r.type === 'min_age') until(iso(yearsBefore(today, Number(r.value))));
+    else if (r.type === 'max_age') {
+      const day = yearsBefore(today, Number(r.value) + 1);
+      day.setUTCDate(day.getUTCDate() + 1);
+      from(iso(day));
+    }
+  }
+  return { min, max };
+}
+
+/* What a field's own checks are made on, as on the server: of the Aadhaar number its digits, of a mobile number the number itself. */
+const MOBILE_FIELDS: readonly string[] = ['mobile_number', 'alternate_mobile_number'];
+const ownChecked = (f: FieldRule, v: string) =>
+  f.plain ? v : f.key === 'aadhaar_number' ? v.replace(/[\s-]/g, '') : MOBILE_FIELDS.includes(f.key) ? normaliseMobile(v) : v;
+
+const has = (f: FieldRule, type: RuleType) => !!f.validation?.rules?.some((r) => r.type === type && usable(r));
+const isMobile = (key: string, fields: readonly FieldRule[]) =>
+  MOBILE_FIELDS.includes(key) || fields.find((x) => x.key === key)?.type === 'MOBILE';
+
+/* The checks across fields a field has (Masters → Form fields), of an answer that is right on its own. */
+function acrossIssue(v: string, f: FieldRule, fields: readonly FieldRule[], { form, T }: RuleContext): string | null {
+  const other = f.other;
+  if (other && has(f, 'different_from')) {
+    const theirs = (form[other.key] ?? '').trim();
+    const mobile = isMobile(f.key, fields) || isMobile(other.key, fields);
+    if (theirs && (mobile ? normaliseMobile(v) === normaliseMobile(theirs) : v.toLowerCase() === theirs.toLowerCase()))
+      return T(`${f.label} हा ${other.label} पेक्षा वेगळा असावा`, `${f.label} must be different from ${other.label}`);
+  }
+  if (has(f, 'grading_scale') && f.type === 'NUMBER') {
+    const n = Number(v);
+    if (form.grading_type === 'CGPA') {
+      const scale = Number(form.cgpa_scale);
+      /* Without a scale: the server knows the largest one; a missing one is reported on its own. */
+      if (scale && n > scale) return T(`CGPA ० ते ${mrNum(scale)} या दरम्यान असावा`, `CGPA must be between 0 and ${scale}`);
+    } else if (n > 100)
+      return form.grading_type === 'PERCENTAGE'
+        ? T('टक्केवारी ० ते १०० या दरम्यान असावी', 'Percentage must be between 0 and 100')
+        : T(`${f.label} ० ते १०० या दरम्यान असावे`, `${f.label} must be between 0 and 100`);
+  }
   return null;
 }
 
-/* What a rule may look at besides the value: the whole form (conditional rules) and the dropdown lists. */
-export interface RuleContext {
-  form: Form;
-  options?: { [K in 'genders' | 'marital_statuses' | 'cgpa_scales' | 'qualification_classes']?: Options[K] };
-  today?: string;
-}
-type Rule = (v: string, ctx: RuleContext) => string | null;
-const oneOf =
-  (label: string, list: (ctx: RuleContext) => readonly string[] | undefined): Rule =>
-  (v, ctx) => {
-    if (!v.trim()) return `${label} is required`;
-    const items = list(ctx);
-    return items && items.length && !items.includes(v) ? `Select a valid ${label.toLowerCase()}` : null;
-  };
-const yesNo = (label: string): Rule => (v) => (v === 'Yes' || v === 'No' ? null : `${label}: select Yes or No`);
-const optionalMax = (label: string, max: number): Rule => (v) => (v.trim().length > max ? `${label} must be at most ${max} characters` : null);
-
-const RULES: Record<FormField, Rule> = {
-  first_name: (v) => nameIssue('First name', v, 100),
-  last_name: (v) => nameIssue('Last name', v, 100),
-  father_name: (v) => nameIssue('Father name', v, 150),
-  mother_name: (v) => nameIssue('Mother name', v, 150),
-  email: (v) => emailIssue(v),
-  date_of_birth: (v) => dobIssue(v),
-  current_address: text('Current address', 500),
-  aadhaar_number: (v) => aadhaarIssue(v),
-  mobile_number: (v) => mobileIssue(v),
-  religion: required('Religion'),
-  caste_id: required('Caste'),
-  gender: oneOf('Gender', (c) => c.options?.genders),
-  marital_status: oneOf('Marital status', (c) => c.options?.marital_statuses),
-  /* Only non-empty here: whether the id is an active Blood Groups master record is the server's answer. */
-  blood_group_id: required('Blood group'),
-  permanent_address: text('Permanent address', 500),
-  landmark: optionalMax('Landmark', 150),
-  district_id: required('District'),
-  taluka: optionalMax('Taluka', 100),
-  pin_code: pinCodeIssue,
-  alternate_mobile_number: (v, { form }) => {
-    if (!v.trim()) return null;
-    const alt = normaliseMobile(v);
-    if (!/^[6-9]\d{9}$/.test(alt)) return 'Alternate mobile number must be a 10-digit Indian number starting 6–9';
-    return alt === normaliseMobile(form.mobile_number ?? '') ? 'Alternate mobile number must be different from the mobile number' : null;
-  },
-  alternate_email: (v, { form }) => {
-    const t = v.trim();
-    if (!t) return null;
-    if (t.length > 254 || !EMAIL_RE.test(t)) return 'Enter a valid alternate email address';
-    return t.toLowerCase() === (form.email ?? '').trim().toLowerCase() ? 'Alternate email must be different from your account email' : null;
-  },
-  disability_status: yesNo('Person with disability'),
-  disability_type: (v, { form }) => (isDisabled(form) ? text('Type of disability', 100)(v) : null),
-  disability_certificate_number: (v, { form }) => {
-    if (!isDisabled(form)) return null;
-    if (!v.trim()) return 'Disability certificate number is required';
-    return /^[A-Za-z0-9/-]{4,50}$/.test(v.trim())
-      ? null
-      : 'Disability certificate number must be 4–50 characters: letters, digits, / and - only';
-  },
-  bank_name: bankNameIssue('Bank name'),
-  bank_branch_name: bankNameIssue('Branch name'),
-  bank_account_number: accountNumberIssue,
-  bank_ifsc_code: ifscIssue,
-  region_id: required('Course district'),
-  centre_id: required('Center name'),
-  /* Only non-empty here: whether the chosen centre offers it is checked by the server (body.technology). */
-  technology: required('Technology'),
-  education_id: required('Education qualification'),
-  qualification_name: text('Qualification name', 150),
-  qualification_stream: text('Subject / stream / branch', 150),
-  qualification_board: text('Board / university', 200),
-  qualification_completed_on: (v, { today }) => completedOnIssue(v, today),
-  grading_type: (v) => (v === 'PERCENTAGE' || v === 'CGPA' ? null : 'Grading type is required'),
-  cgpa_scale: (v, ctx) => {
-    if (!isCgpa(ctx.form)) return null;
-    if (!v.trim()) return 'CGPA scale is required';
-    const scales = (ctx.options?.cgpa_scales?.length ? ctx.options.cgpa_scales : [4, 5, 10]).map(String);
-    return scales.includes(v) ? null : 'Select a valid CGPA scale';
-  },
-  score: (v, { form }) => scoreIssue(v, form.grading_type ?? '', form.cgpa_scale ?? ''),
-  qualification_class: oneOf('Class / division', (c) => c.options?.qualification_classes),
-};
-
-export function checkFields(
-  form: Form,
-  fields: readonly FormField[],
-  ctx: Omit<RuleContext, 'form'> = {},
-): Record<string, string> {
+export function checkFields(form: Form, fields: readonly FieldRule[], ctx: { T?: Pick; today?: string } = {}): Record<string, string> {
   const errors: Record<string, string> = {};
+  const c: RuleContext = { form, T: ctx.T ?? EN, today: ctx.today };
   for (const f of fields) {
-    const issue = RULES[f](form[f] ?? '', { ...ctx, form });
-    if (issue) errors[f] = issue;
+    if (!isAsked(f.key, form)) continue;
+    const v = (form[f.key] ?? '').trim();
+    let issue: string | null;
+    if (!v || (f.type === 'CHECKBOXES' && chosen(v)?.length === 0)) {
+      if (!f.required) continue;
+      issue =
+        f.type === 'CONSENT'
+          ? notTicked(f.label, c.T)
+          : f.key === 'disability_status'
+            ? c.T(`${f.label}: होय किंवा नाही निवडा`, `${f.label}: select Yes or No`)
+            : c.T(`${f.label} आवश्यक आहे`, `${f.label} is required`);
+    } else if (f.choices?.length && !NOT_ONE_CHOICE.has(f.type) && !f.choices.includes(v)) {
+      issue = c.T(`${f.label}: यादीतील पर्याय निवडा`, `Select a valid ${f.label}`);
+    } else {
+      /* Its type, then its checks, then the checks across fields. */
+      issue = OWN[f.type]?.(v, f, c) ?? brokenCheck(ownChecked(f, v), f, c) ?? acrossIssue(v, f, fields, c);
+    }
+    if (issue) errors[f.key] = issue;
   }
   return errors;
 }
 
 export const MAX_FILE_MB = 5;
+export const MAX_VIDEO_MB = 50;
 export const ACCEPT = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
 const DEFAULT_FORMATS = ['PDF', 'JPG', 'JPEG', 'PNG'];
 const FORMAT_MIME: Record<string, string> = {
@@ -303,12 +584,13 @@ const FORMAT_MIME: Record<string, string> = {
 const orList = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}` : items[0] ?? '');
 
 /*
- * A document type's upload rule, as the server sends it (formats, max_mb); PDF / JPG / JPEG / PNG up to 5 MB when not
- * given. `short` is the line shown in the drop area (JPEG is the same format as JPG).
+ * A document type's upload rule, as the server sends it (formats, max_mb), else by its kind: a video MP4 up to 50 MB, any
+ * other PDF / JPG / JPEG / PNG up to 5 MB. `short` is the line shown in the drop area (JPEG is the same format as JPG).
  */
-export function fileRule(t?: { formats?: string[]; max_mb?: number }) {
-  const formats = t?.formats?.length ? t.formats.map((f) => f.toUpperCase()) : DEFAULT_FORMATS;
-  const maxMb = t?.max_mb ?? MAX_FILE_MB;
+export function fileRule(t?: { formats?: string[]; max_mb?: number; kind?: DocumentKind }) {
+  const video = t?.kind === 'VIDEO';
+  const formats = t?.formats?.length ? t.formats.map((f) => f.toUpperCase()) : video ? ['MP4'] : DEFAULT_FORMATS;
+  const maxMb = t?.max_mb ?? (video ? MAX_VIDEO_MB : MAX_FILE_MB);
   const mimes = [...new Set(formats.map((f) => FORMAT_MIME[f]).filter(Boolean))];
   return {
     formats,
@@ -318,7 +600,7 @@ export function fileRule(t?: { formats?: string[]; max_mb?: number }) {
   };
 }
 
-export function fileIssue(f: File, t?: { formats?: string[]; max_mb?: number }): string | null {
+export function fileIssue(f: File, t?: { formats?: string[]; max_mb?: number; kind?: DocumentKind }): string | null {
   const rule = fileRule(t);
   const ext = f.name.toLowerCase().split('.').pop() ?? '';
   if (!f.name.includes('.') || !rule.formats.some((x) => x.toLowerCase() === ext)) return `Only ${orList(rule.formats)} files are accepted`;
@@ -340,7 +622,7 @@ export interface CentreForm {
   email: string;
 }
 const CENTRE_NAME_RE = /^[\p{L}\p{M}\d][\p{L}\p{M}\d .,'’()/&-]*$/u;
-export function centreIssues(f: CentreForm, technologyCount = 0): Record<string, string> {
+export function centreIssues(f: CentreForm): Record<string, string> {
   const e: Record<string, string> = {};
   const name = f.name.trim().replace(/\s+/g, ' ');
   if (!name) e.name = 'Name is required';
@@ -361,7 +643,6 @@ export function centreIssues(f: CentreForm, technologyCount = 0): Record<string,
     e.contactNumber = 'Enter a 10-digit mobile number or a landline with STD code';
   const email = f.email.trim();
   if (email && (email.length > 254 || !EMAIL_RE.test(email))) e.email = 'Enter a valid email address';
-  if (technologyCount > 50) e.technologyCodes = 'At most 50 technologies';
   return e;
 }
 

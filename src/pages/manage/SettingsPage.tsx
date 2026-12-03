@@ -3,7 +3,15 @@ import { api, ApiError } from '../../api';
 import { DEFAULT_SUPPORT_MESSAGE, SupportMessage } from '../../components/SupportMessage';
 import { Field, fmtDate, Notice } from '../../components/ui';
 import { useCanEdit } from '../../session';
-import { HELP_FIELDS, type HelpSettings, type SupportSettings, type WelcomeSettings } from '../../types';
+import {
+  HELP_FIELDS,
+  type BatchSettings,
+  type FilterChoice,
+  type HelpSettings,
+  type ListFilterOptions,
+  type SupportSettings,
+  type WelcomeSettings,
+} from '../../types';
 import {
   helpIssues,
   supportIssues,
@@ -12,6 +20,7 @@ import {
   type SupportForm,
   type WelcomeForm,
 } from '../../validation';
+import { SETTING_TITLE, type RejectionSettings } from '../../returns';
 import { ManageShell } from './ManageLayout';
 
 /*
@@ -104,6 +113,7 @@ function SettingsCard<T extends { updated_at: string | null; updated_by: string 
   sub,
   state,
   extraAction,
+  unsaved = 'Not saved yet: the portal is using its default wording.',
   children,
 }: {
   id: string;
@@ -112,6 +122,8 @@ function SettingsCard<T extends { updated_at: string | null; updated_by: string 
   state: ReturnType<typeof useSettingsForm<T, F>>;
   /* A button beside Save, for whatever this section alone offers (e.g. Reset to default text). */
   extraAction?: ReactNode;
+  /* Shown while the row has never been saved (the defaults are in use). */
+  unsaved?: string;
   children: ReactNode;
 }) {
   const canEdit = useCanEdit();
@@ -141,7 +153,7 @@ function SettingsCard<T extends { updated_at: string | null; updated_by: string 
                 {saved.updated_by ? ` by ${saved.updated_by}` : ''}
               </p>
             ) : (
-              <p className="hint">Not saved yet: the portal is using its default wording.</p>
+              <p className="hint">{unsaved}</p>
             )}
             <SaveRow busy={state.busy}>{extraAction}</SaveRow>
           </form>
@@ -340,6 +352,36 @@ function WelcomeSection() {
   );
 }
 
+/* ---------- Sending a form back to the candidate (rejection e-mail and resubmission) ---------- */
+
+function RejectionSection() {
+  const state = useSettingsForm<RejectionSettings, { enabled: boolean }>({
+    path: '/manage/settings/rejection',
+    blank: { enabled: false },
+    toForm: (s) => ({ enabled: s.enabled === true }),
+    toBody: (f) => ({ enabled: f.enabled }),
+    issues: () => ({}),
+    saved: 'Setting saved.',
+  });
+  const { form, edit } = state;
+  return (
+    <SettingsCard
+      id="s-rejection"
+      title={SETTING_TITLE}
+      sub="Lets the program team reject a submitted form back to the candidate, with a reason. The candidate gets an e-mail with the reason, logs in with their existing credentials, corrects the details and saves — which resubmits the form to the program team automatically."
+      state={state}
+      unsaved="Not saved yet: switched off."
+    >
+      <ShownToggle on={form.enabled} label={SETTING_TITLE} onChange={(v) => edit(() => ({ enabled: v }))} />
+      <p className="hint mt8">
+        {form.enabled
+          ? 'On: the student page shows "Reject and send back to candidate" for a form that is with the program team.'
+          : 'Off: no rejection e-mail is sent and the program team works as before (verify, or correct the form). Forms already sent back stay with their candidate until they resubmit.'}
+      </p>
+    </SettingsCard>
+  );
+}
+
 /* ---------- The Help button (bottom-right on every portal screen) ---------- */
 
 const blankHelpRows = () => Array.from({ length: HELP_FIELDS }, () => ({ label: '', value: '' }));
@@ -406,7 +448,7 @@ function HelpSection() {
       <div className="mt16">
         <h3>Contact details</h3>
         <p className="hint">
-          Each line is a name and its value, e.g. Contact Number / 8530092236 or Email ID / edp@sumago.ai. An email address or a phone number
+          Each line is a name and its value, e.g. Contact Number / 8530092236 or Email ID / support@sumago.ai. An email address or a phone number
           is shown as a link. Leave a line blank to drop it.
         </p>
         {errors.fields ? (
@@ -469,12 +511,207 @@ function HelpSection() {
   );
 }
 
+/* ---------- Batch size: the exact number of students of a new batch (Batches), and the districts with another one ---------- */
+
+interface SizeForm {
+  size: string;
+  /* null = an older API: there is one size only. */
+  districts: { district_id: string; name: string; size: string }[] | null;
+}
+const sizeIssue = (text: string) => {
+  const n = Number(text);
+  return text.trim() && Number.isInteger(n) && n >= 1 && n <= 100 ? '' : 'Enter a whole number from 1 to 100';
+};
+
+/* The active districts, to give one a size of its own; null = not loaded. */
+function useDistricts(wanted: boolean) {
+  const [districts, setDistricts] = useState<FilterChoice[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    api<ListFilterOptions>('/manage/filters', { realm: 'manage' })
+      .then((r) => live && setDistricts(r.data.districts))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  return { districts, failed };
+}
+
+function BatchSection() {
+  const canEdit = useCanEdit();
+  const state = useSettingsForm<BatchSettings, SizeForm>({
+    path: '/manage/settings/batch',
+    blank: { size: '', districts: null },
+    toForm: (saved) => ({
+      size: String(saved.size),
+      districts: saved.districts?.map((d) => ({ ...d, size: String(d.size) })) ?? null,
+    }),
+    toBody: (form) => ({
+      size: Number(form.size),
+      ...(form.districts ? { districts: form.districts.map((d) => ({ district_id: d.district_id, size: Number(d.size) })) } : {}),
+    }),
+    issues: (form) => ({
+      size: sizeIssue(form.size),
+      ...Object.fromEntries((form.districts ?? []).map((d, i) => [`districts.${i}.size`, sizeIssue(d.size)])),
+    }),
+    saved: 'Batch size saved.',
+  });
+  const { form, errors } = state;
+  const list = form.districts;
+  const { districts, failed } = useDistricts(canEdit && !!list);
+  const [adding, setAdding] = useState('');
+  const free = (districts ?? []).filter((d) => !list?.some((x) => x.district_id === d.id));
+  const change = (next: NonNullable<SizeForm['districts']>, ...clear: string[]) =>
+    state.edit((f) => ({ ...f, districts: next }), 'districts', ...clear);
+  const allKeys = (list ?? []).flatMap((_d, i) => [`districts.${i}.size`, `districts.${i}.district_id`]);
+
+  return (
+    <SettingsCard
+      id="batch"
+      title="Batch size"
+      sub="Every new batch has exactly this many students, all of one district. A district can have a size of its own. Existing batches are not changed."
+      state={state}
+      unsaved="Not saved yet: batches use the default size."
+    >
+      <Field id="batch-size" label="Number of students in one batch (exact, 1–100)" error={errors.size}>
+        <input
+          id="batch-size"
+          className="inp"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={100}
+          step={1}
+          style={{ maxWidth: 160 }}
+          value={form.size}
+          disabled={!canEdit}
+          onChange={(e) => state.edit((f) => ({ ...f, size: e.target.value }), 'size')}
+          aria-invalid={!!errors.size || undefined}
+        />
+      </Field>
+      {list ? (
+        <fieldset className="field radios mt16">
+          <legend className="label">Districts with another batch size</legend>
+          {list.length ? (
+            <div className="tbl-wrap">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>District</th>
+                    <th>Students in one batch</th>
+                    {canEdit ? <th>Actions</th> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((d, i) => {
+                    const issue = errors[`districts.${i}.size`] || errors[`districts.${i}.district_id`];
+                    return (
+                      <tr key={d.district_id}>
+                        <td>{d.name}</td>
+                        <td>
+                          <input
+                            className="inp"
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={100}
+                            step={1}
+                            style={{ maxWidth: 120 }}
+                            aria-label={`Batch size of ${d.name}`}
+                            aria-invalid={!!issue || undefined}
+                            aria-describedby={issue ? `batch-district-${i}-err` : undefined}
+                            value={d.size}
+                            disabled={!canEdit}
+                            onChange={(e) =>
+                              change(
+                                list.map((x, j) => (j === i ? { ...x, size: e.target.value } : x)),
+                                `districts.${i}.size`,
+                                `districts.${i}.district_id`,
+                              )
+                            }
+                          />
+                          {issue ? (
+                            <span className="err" role="alert" id={`batch-district-${i}-err`}>
+                              {issue}
+                            </span>
+                          ) : null}
+                        </td>
+                        {canEdit ? (
+                          <td>
+                            <button
+                              type="button"
+                              className="btn ghost sm"
+                              aria-label={`Remove the batch size of ${d.name}`}
+                              onClick={() => change(list.filter((_x, j) => j !== i), ...allKeys)}
+                            >
+                              Remove
+                            </button>
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="hint">None: every district uses the number above.</p>
+          )}
+          {errors.districts ? (
+            <span className="err" role="alert">
+              {errors.districts}
+            </span>
+          ) : null}
+          {canEdit ? (
+            <div className="row mt8">
+              <select
+                className="inp"
+                style={{ maxWidth: 260 }}
+                aria-label="District to add"
+                value={adding}
+                disabled={!districts}
+                onChange={(e) => setAdding(e.target.value)}
+              >
+                <option value="">{districts ? 'Choose a district' : failed ? 'Could not load the districts' : 'Loading…'}</option>
+                {free.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={!adding}
+                onClick={() => {
+                  const d = free.find((x) => x.id === adding);
+                  if (!d) return;
+                  change([...list, { district_id: d.id, name: d.name, size: form.size }].sort((a, b) => a.name.localeCompare(b.name)), ...allKeys);
+                  setAdding('');
+                }}
+              >
+                + Add district
+              </button>
+              <span className="hint">Choose Save to apply the changes.</span>
+            </div>
+          ) : null}
+        </fieldset>
+      ) : null}
+    </SettingsCard>
+  );
+}
+
 export default function SettingsPage() {
   return (
     <ManageShell>
+      <BatchSection />
       <SupportSection />
       <WelcomeSection />
       <HelpSection />
+      <RejectionSection />
     </ManageShell>
   );
 }

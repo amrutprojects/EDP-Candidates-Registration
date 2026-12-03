@@ -1,8 +1,11 @@
 /*
- * The EDP endpoints of amrut-kalash-api (/api/v1/edp). Two separate sign-ins, each a bearer token kept in this browser:
+ * The EDP endpoints of sarthi-api (/api/v1/edp). Two separate sign-ins, each a bearer token kept in this browser:
  * the student portal and the /manage tracking panel. Neither is an Amrut admin panel session.
  */
 const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') || '/api/v1';
+
+/* The full address of an endpoint, for what is not fetched by api() (e.g. an <img> of the landing page's logo). */
+export const apiUrl = (path: string) => `${BASE}/edp${path}`;
 
 export type Realm = 'student' | 'manage';
 const TOKEN_KEY: Record<Realm, string> = { student: 'edp.token', manage: 'edp.manage.token' };
@@ -51,6 +54,13 @@ export const onUnauthorized = (realm: Realm, fn: (() => void) | null) => {
   unauthorizedHandlers[realm] = fn;
 };
 
+/*
+ * How many changes the panel has made in this tab: kept copies of what the masters define (the form's options) are asked for
+ * again after one, so the form drawn next is the one just set up.
+ */
+let panelChanges = 0;
+export const panelChangeCount = () => panelChanges;
+
 interface Options {
   method?: string;
   body?: unknown;
@@ -96,18 +106,50 @@ export async function api<T>(path: string, opts: Options = {}): Promise<{ data: 
     }
     throw new ApiError(json?.message ?? `Request failed (${res.status})`, res.status, json?.error?.code, json?.error?.details ?? []);
   }
+  if (opts.realm === 'manage' && (opts.method ?? 'GET') !== 'GET') panelChanges++;
   return { data: json?.data as T, meta: json?.meta, message: json?.message ?? '' };
 }
 
-/* An authenticated file (the student's own document), opened in a new tab. */
-export async function openFile(path: string, realm: Realm): Promise<void> {
+/* Every row of a paged list, 100 at a time until meta.totalPages. */
+export async function apiAll<T>(path: string, opts: Pick<Options, 'realm' | 'query'> = {}): Promise<T[]> {
+  const all: T[] = [];
+  for (let page = 1; ; page++) {
+    const res = await api<T[]>(path, { ...opts, query: { page, limit: 100, ...opts.query } });
+    all.push(...(res.data ?? []));
+    if (!res.data?.length || page >= (res.meta?.totalPages ?? 1)) return all;
+  }
+}
+
+/* The tab a document opens in: opened at once (a click may open a tab, a later promise may not), saying what it waits for. */
+function openingTab(): Window | null {
   const tab = window.open('', '_blank');
   try {
-    const res = await fetch(`${BASE}/edp${path}`, { headers: { Authorization: `Bearer ${tokens.get(realm) ?? ''}` } });
-    if (!res.ok) throw new Error('Could not open the file');
-    const url = URL.createObjectURL(await res.blob());
-    if (tab) tab.location.href = url;
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    if (tab?.document?.body) {
+      tab.document.title = 'Opening document…';
+      tab.document.body.style.cssText =
+        'margin:0;height:100vh;display:grid;place-items:center;font:15px system-ui,-apple-system,Segoe UI,sans-serif;color:#555;background:#fafafa';
+      tab.document.body.textContent = 'Opening document…';
+    }
+  } catch {
+    /* It still opens the document. */
+  }
+  return tab;
+}
+
+/*
+ * An authenticated document (the student's own, or one of a student for the panel), opened in a new tab. `path` is its
+ * …/documents/:docType/file address: the page asks for a short-lived link to it (…/link, with the session) and the tab opens
+ * it on the portal's own address, /document/<link> (DocumentViewPage), which fetches it from the API and shows it.
+ */
+export async function openFile(path: string, realm: Realm): Promise<void> {
+  const tab = openingTab();
+  try {
+    const { data } = await api<{ url: string }>(path.replace(/\/file$/, '/link'), { realm });
+    const token = /\/files\/([^/?#]+)$/.exec(data.url)?.[1];
+    /* Any other link is opened where it is: on the API (ippapi.… in production, another domain than this page). */
+    const url = token ? `${window.location.origin}/document/${token}` : new URL(data.url, new URL(BASE, window.location.origin)).href;
+    if (tab) tab.location.replace(url);
+    else window.open(url, '_blank', 'noopener');
   } catch (e) {
     tab?.close();
     throw e;
